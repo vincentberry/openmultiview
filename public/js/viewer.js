@@ -465,7 +465,7 @@ function vMixRefresh(data){
         vMixInputs[i].number = parseFloat(input.getAttribute("number"));
         vMixInputs[i].type = input.getAttribute("type");
         vMixInputs[i].shortTitle = input.getAttribute("shortTitle");
-        vMixInputs[i].loop = input.getAttribute("loop") === "True";
+        Object.assign(vMixInputs[i], MultiviewModel.readMediaTiming(input));
         vMixInputs[i].layers = Array.from(input.getElementsByTagName("overlay")).map(function(overlay, ordinal){
             var position = overlay.getElementsByTagName("position")[0];
             var geometry = {};
@@ -479,14 +479,6 @@ function vMixRefresh(data){
         });
         Object.assign(vMixInputs[i], MultiviewModel.audioLevels({...vMixInputs[i], muted: input.getAttribute("muted"),
             meterF1: input.getAttribute("meterF1"), meterF2: input.getAttribute("meterF2")}, audioBuses));
-        if(input.getAttribute("duration")){
-            vMixInputs[i].video = true
-            vMixInputs[i].duration = input.getAttribute("duration")
-            vMixInputs[i].position = input.getAttribute("position")
-        }
-        else{
-            vMixInputs[i].video = false
-        }
     })
     
     vMixSettings.mixes = readVmixMixes(data);
@@ -739,36 +731,20 @@ function getTimerInputForLayer(inputState){
     return getPlayerTimerInput(inputState);
 }
 
-function hasMediaTimer(inputState){
-    if(!inputState || !inputState.video){
-        return false;
-    }
-
-    var duration = parseFloat(inputState.duration);
-    var position = parseFloat(inputState.position);
-
-    return Number.isFinite(duration) && Number.isFinite(position) && duration > 0;
-}
-
 function getLayerTimerInfo(inputState){
     var timerInput = getTimerInputForLayer(inputState);
     var isOutputOrMix = timerInput !== getPlayerTimerInput(inputState) && (isOutputInput(inputState) || getMixNumber(inputState) != undefined);
-
-    if(!hasMediaTimer(timerInput)){
+    var timing = MultiviewModel.mediaTiming(timerInput);
+    if(!timing){
         return undefined;
     }
-
-    var elapsed = Math.max(parseFloat(timerInput.position), 0);
-    var timeLeft = Math.max(parseFloat(timerInput.duration) - elapsed, 0);
     var isVideoList = timerInput.type === "VideoList";
 
     return {
-        className: getLayerTimerClass(timeLeft) + (isOutputOrMix ? " timerOutputMix" : " timerMediaPlayer") + (isVideoList ? " timerVideoList" : ""),
-        timeLeft,
-        elapsed,
+        ...timing,
+        className: getLayerTimerClass(timing.timeLeft) + (isOutputOrMix ? " timerOutputMix" : " timerMediaPlayer") + (isVideoList ? " timerVideoList" : ""),
         isVideoList,
         mediaTitle: isVideoList ? timerInput.title || timerInput.shortTitle || "Sans titre" : "",
-        loop: timerInput.loop === true,
     };
 }
 
@@ -939,14 +915,9 @@ function msToTime(s) {
   }
     
 function updateCountdown(){
-    var programInput = getPlayerTimerInput(vMixInputs[vMixSettings.programNumber - 1]);
-
-    if(!programInput){
-        return;
-    }
-
-    if(programInput.video){
-        var timeLeft = parseFloat(programInput.duration) - parseFloat(programInput.position)
+    var timerInfo = getLayerTimerInfo(getInputStateByNumber(vMixSettings.programNumber));
+    if(timerInfo){
+        var timeLeft = timerInfo.timeLeft;
         if(timeLeft > 0){
             if(timeLeft < 10000){
                 $("#countdown").parent().addClass("program")

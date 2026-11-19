@@ -8,6 +8,28 @@
     function screen(inputs = [0]) {
         return { inputs, extras: [], tiles: [], layout: [] };
     }
+    function readMediaTiming(input) {
+        const duration = input.getAttribute('duration');
+        const list = input.getAttribute('type') === 'VideoList' && input.getElementsByTagName('list')[0];
+        return {duration, position: input.getAttribute('position'), video: !!duration || !!list,
+            loop: input.getAttribute('loop') === 'True',
+            list: list ? Object.fromEntries(['totalPosition', 'totalRemaining', 'totalDuration'].map(name => [name, list.getAttribute(name)])) : undefined};
+    }
+    function mediaTiming(input) {
+        if(!input || input.video === false) return undefined;
+        const milliseconds = value => value == null || String(value).trim() === '' ? NaN : Number(value);
+        const duration = milliseconds(input.duration), position = milliseconds(input.position);
+        const clipValid = Number.isFinite(duration) && duration > 0 && Number.isFinite(position);
+        const totals = input.type === 'VideoList' && input.list;
+        const totalDuration = milliseconds(totals?.totalDuration), totalPosition = milliseconds(totals?.totalPosition), totalRemaining = milliseconds(totals?.totalRemaining);
+        const usesListTiming = Number.isFinite(totalDuration) && totalDuration > 0 && Number.isFinite(totalPosition) && totalPosition >= 0 && Number.isFinite(totalRemaining) && totalRemaining >= 0;
+        if(!usesListTiming && !clipValid) return undefined;
+        // Use the list's own remaining value: vMix accounts for enabled items
+        // and playback options, which cannot be recovered from the clip alone.
+        return {elapsed: usesListTiming ? totalPosition : Math.max(position, 0),
+            timeLeft: usesListTiming ? totalRemaining : Math.max(duration - Math.max(position, 0), 0),
+            duration: usesListTiming ? totalDuration : duration, usesListTiming, loop: input.loop === true};
+    }
     const MAX_SCREENS = 32;
     const HTML_LAYER = 10;
     const DEFAULT_SPACING = 2;
@@ -623,7 +645,7 @@
     const api = {clone, screen, validate, templates, templateFrames, positions, resizeSpacing, spacingFor, DEFAULT_SPACING, LEGACY_SPACING, pack, unpack, legacyPC, recallURL, browserRecallURL, safeURL, urlParameters, MAX_REQUEST_TARGET, layerNumber, MAX_SCREENS, HTML_LAYER, themes, themeFor, tileDefaultsFor, changeTheme, textStyleFor, applyTextStyle, tallyState, applyRoleBadges,
         parseSourceReference, resolveSource, isBrowser, isGeneratedMultiview, collectLayers, role, audioRoute, audioLevels, nextUpdate, isLoopbackURL, syncBases, PUBLIC_ORIGINS,
         MAX_MIXES, mixNumberFor, mixPalette, tallyMixesFor, tallyGraph, tallyFor, safeAreaDefaults, safeAreaFor, safeAreaGuides, validSafeArea,
-        compose, localPosition, migrateTileSettings, layerKey, activeLayersFor, videoLayersFor, layoutFor, configurableLayers};
+        compose, localPosition, migrateTileSettings, layerKey, activeLayersFor, videoLayersFor, layoutFor, configurableLayers, readMediaTiming, mediaTiming};
     if (typeof module !== 'undefined') module.exports = api;
     else root.MultiviewModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -46,6 +46,7 @@ var vMixInputs = [];
 
 function vMixRefresh(data) {
     warning.style.display = "none";  // Hide the warning message if no error occurs
+    loop_player.style.display = "none";
 
     if (vMixSettings.mix === 1) {
         output_player.textContent = "vMix - PGM"
@@ -96,24 +97,19 @@ function vMixRefresh(data) {
     var inputPGMTitle = inputPGM.getAttribute("title");
     title_player.textContent = inputPGMTitle ? inputPGMTitle : "Untitled";  // Update title
 
-    // Check if the input is a video (has duration and position)
-    var duration = parseFloat(input.getAttribute("duration"));
-    var position = parseFloat(input.getAttribute("position"));
-    if (isNaN(duration) || isNaN(position)) {
+    var timing = MultiviewModel.mediaTiming({type: input.getAttribute("type"), ...MultiviewModel.readMediaTiming(input)});
+    if (!timing) {
+        updateCountdown(0);
+        updateTime(0);
         warning.textContent = "The selected input is not a video.";
         warning.style.display = "block";
         return;
     }
-
-    if(input.getAttribute("loop") === "True"){
-        loop_player.style.display = "block";
-    }else{
-        loop_player.style.display = "none";
-    }
+    loop_player.style.display = timing.loop ? "block" : "none";
 
     // Update the countdown and elapsed time
-    updateCountdown(duration - position);
-    updateTime(position);
+    updateCountdown(timing.timeLeft);
+    updateTime(timing.elapsed);
     updateVU(input);
 }
 

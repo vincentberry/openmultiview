@@ -175,3 +175,123 @@ test('a list whose media name mentions OUTPUT or Mix still uses its own timing, 
     scope.vMixInputs[1].duration = '0';
     assert.equal(scope.getLayerTimerInfo(scope.vMixInputs[1]), undefined);
 });
+
+function mediaNode(attributes, totals) {
+    const list = totals && {getAttribute: name => totals[name] ?? null};
+    return {getAttribute: name => attributes[name] ?? null,
+        getElementsByTagName: name => name === 'list' && list ? [list] : []};
+}
+
+test('vMix 30 list totals supply elapsed, duration and the authoritative remaining time', () => {
+    const node = mediaNode({type: 'VideoList', duration: '60000', position: '55000', loop: 'True'},
+        {totalPosition: '3566063', totalRemaining: '2512', totalDuration: '3568575'});
+    const info = M.mediaTiming({type: 'VideoList', ...M.readMediaTiming(node)});
+    assert.equal(info.elapsed, 3566063);
+    assert.equal(info.duration, 3568575);
+    assert.equal(info.timeLeft, 2512);
+    assert.equal(info.usesListTiming, true);
+    assert.equal(info.loop, true);
+    // Do not infer or expose an Auto Next state that is absent from the XML.
+    assert.equal('autoNext' in info, false);
+    const remaining = M.mediaTiming({type: 'VideoList', duration: '60000', position: '55000',
+        list: {totalPosition: '12000', totalRemaining: '4000', totalDuration: '18000'}});
+    assert.equal(remaining.timeLeft, 4000);
+});
+
+test('older lists and missing or invalid vMix 30 totals fall back to the current clip', () => {
+    const input = {type: 'VideoList', video: true, duration: '60000', position: '55000'};
+    assert.equal(M.mediaTiming(input).timeLeft, 5000);
+    for(const field of ['totalPosition', 'totalRemaining', 'totalDuration']) {
+        for(const value of [undefined, null, '', ' ', 'NaN', 'Infinity', '-1', '10bad']) {
+            const list = {totalPosition: '120000', totalRemaining: '80000', totalDuration: '200000', [field]: value};
+            const info = M.mediaTiming({...input, list});
+            assert.equal(info.usesListTiming, false, field + ': ' + value);
+            assert.equal(info.elapsed, 55000);
+            assert.equal(info.timeLeft, 5000);
+        }
+    }
+    const ordinary = M.mediaTiming({...input, type: 'Video', list: {totalPosition: 0, totalRemaining: 100000, totalDuration: 100000}});
+    assert.equal(ordinary.usesListTiming, false);
+    assert.equal(ordinary.timeLeft, 5000);
+});
+
+test('list totals accept zero remaining time and work without individual clip timing', () => {
+    const input = {type: 'VideoList', list: {totalPosition: '200000', totalRemaining: '0', totalDuration: '200000'}};
+    assert.equal(M.mediaTiming(input).timeLeft, 0);
+    assert.equal(M.mediaTiming(input).elapsed, 200000);
+    assert.equal(M.mediaTiming({...input, list: {...input.list, totalPosition: '0', totalRemaining: '200000'}}).elapsed, 0);
+    assert.equal(M.mediaTiming({...input, list: {...input.list, totalDuration: '0'}}), undefined);
+});
+
+test('full list timing follows direct, Virtual, OUTPUT and Mix tiles and resets on the next XML poll', () => {
+    const scope = timerScope();
+    const totals = {totalPosition: '3106228', totalRemaining: '18484618', totalDuration: '21590846'};
+    Object.assign(scope.vMixInputs[0], {type: 'VideoList', list: totals});
+    for(const index of [0, 2, 3, 4]) {
+        const info = scope.getLayerTimerInfo(scope.vMixInputs[index]);
+        assert.equal(info.elapsed, 3106228);
+        assert.equal(info.timeLeft, 18484618);
+        assert.equal(info.className.includes('timerDanger'), false);
+    }
+    const {elements} = renderedTimer(scope);
+    scope.updateLayerTimers();
+    assert.equal(elements['.layerElapsedValue'].text, '00:51:46.22');
+    assert.equal(elements['.layerTimerValue'].text, '05:08:04.61');
+    Object.assign(scope.vMixInputs[0], M.readMediaTiming(mediaNode({type: 'VideoList', duration: '60000', position: '55000', loop: 'False'})));
+    scope.updateLayerTimers();
+    assert.equal(elements['.layerTimerValue'].text, '00:00:05.00');
+    assert.equal(elements['.layerLoop'].hidden, true);
+});
+
+test('the standalone programme countdown uses full list totals and clears a missing source', () => {
+    const scope = timerScope(), countdown = {};
+    Object.assign(scope.vMixInputs[0], {type: 'VideoList', list: {totalPosition: '3566063', totalRemaining: '2512', totalDuration: '3568575'}});
+    const element = {html(value) {countdown.text = value; return this;}, parent() {return this;},
+        addClass() {return this;}, removeClass() {return this;}};
+    scope.$ = () => element;
+    scope.vMixInputs.reverse();
+    scope.updateCountdown();
+    assert.equal(countdown.text, '00:00:02.51');
+    scope.vMixSettings.programNumber = 999;
+    scope.updateCountdown();
+    assert.equal(countdown.text, '00:00:00');
+});
+
+function playerScope() {
+    const elements = {};
+    const scope = vm.createContext({MultiviewModel: M, console, setInterval: () => 0,
+        window: {location: {href: 'http://localhost/player.html'}},
+        document: {getElementById: id => elements[id] || (elements[id] = {style: {}}), querySelectorAll: () => []}});
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/player.js'), 'utf8'), scope);
+    scope.updateVU = () => {};
+    return {scope, elements};
+}
+
+test('player.html uses the same list totals through the main programme, a Mix and a Virtual input', () => {
+    const {scope, elements} = playerScope();
+    const list = mediaNode({type: 'VideoList', shortTitle: 'List', title: 'Clip', duration: '60000', position: '55000', loop: 'True'},
+        {totalPosition: '3566063', totalRemaining: '2512', totalDuration: '3568575'});
+    const virtual = mediaNode({type: 'Virtual', shortTitle: 'List', title: 'Virtual list'});
+    let selected = list;
+    const data = {getElementsByTagName: () => [{innerHTML: '1'}], querySelectorAll: () => [virtual, list],
+        querySelector: selector => selector === 'mix[number="2"]' ? {getElementsByTagName: () => [{innerHTML: '1'}]} : selected};
+    for(const mix of [1, 2]) {
+        scope.vMixSettings.mix = mix;
+        for(const input of [list, virtual]) {
+            selected = input;
+            scope.vMixRefresh(data);
+            assert.equal(elements.countdown_player.textContent, '00:00:02.51');
+            assert.equal(elements.time_player.textContent, '00:59:26.06');
+            assert.equal(elements.loop_player.style.display, 'block');
+        }
+    }
+    selected = mediaNode({type: 'VideoList', duration: '60000', position: '10000', loop: 'False'});
+    scope.vMixRefresh(data);
+    assert.equal(elements.countdown_player.textContent, '00:00:50.00');
+    assert.equal(elements.time_player.textContent, '00:00:10.00');
+    assert.equal(elements.loop_player.style.display, 'none');
+    selected = mediaNode({type: 'Capture'});
+    scope.vMixRefresh(data);
+    assert.equal(elements.countdown_player.textContent, '00:00:00.00');
+    assert.equal(elements.time_player.textContent, '00:00:00.00');
+});
