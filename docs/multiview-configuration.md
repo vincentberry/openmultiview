@@ -44,8 +44,12 @@ le serveur local gardent le mode local par défaut. Le choix est enregistré dan
 la configuration. Un lien local ne peut rien charger si le serveur est arrêté.
 En mode portable, la page en ligne utilise directement l’API vMix et recherche
 le compagnon sur le PC pour la synchronisation, sans changer l’URL du preset.
-Si le navigateur demande une autorisation, cliquez sur **Connecter à vMix** dans
-la source HTML et autorisez l’accès local.
+Le navigateur intégré à vMix gère ses autorisations indépendamment de Chrome.
+L’affichage portable tente d’abord de lire l’API du PC. Si une autorisation
+reste en attente, cliquez sur **Connecter à vMix** dans la source HTML.
+En cas de blocage, lancez OpenMultiview Offline sur le PC vMix puis cliquez
+sur **Ouvrir cet écran en local**. Le lien garde le numéro d’écran et les
+réglages de l’URL. Le mode de la page de configuration reste inchangé.
 
 Les nouveaux liens automatiques contiennent un écran compressé après
 `#ConfigZ=`, y compris quand le compagnon répond. L’écran démarre sur ces données
@@ -162,7 +166,7 @@ La configuration utilise des styles indépendants de l’affichage multiview. Le
 
 1. Choisir un identifiant de PC, l’adresse et le port API vMix, puis enregistrer la connexion.
 2. Régler le nombre d’écrans (de 1 à 32). Configurer chaque écran via le sélecteur « Écran à configurer ».
-3. Vérifier que les caméras, médias et sorties PGM / PVW à afficher existent dans vMix. Dans « Disposition », la sélection « Sources du preset » est facultative : vide, elle laisse le système choisir les sources ; cochée, elle définit les vignettes souhaitées. La recherche filtre les sources par nom, numéro ou ID. Une sélection plus grande que le preset est acceptée : pour un Quad avec dix sources sélectionnées, les quatre premières sont utilisées et les layers en trop sont désactivés.
+3. Vérifier que les caméras et les médias à afficher existent dans vMix. Dans « Disposition », la sélection « Sources du preset » est facultative. Sans sélection, le système choisit les sources. La recherche filtre les sources par nom, numéro ou ID. Pour un Quad avec dix sources sélectionnées, les quatre premières sont utilisées et les layers en trop sont désactivés.
 4. Cliquer un preset. Le système crée et configure les entrées multiview, les layers et la page web nécessaires. Les entrées créées sont conservées et réutilisées par ID lors des constructions suivantes. Une entrée de regroupement existante peut être réutilisée lorsqu’elle appartient uniquement à cet écran.
 5. Vérifier le statut « Page connectée · vMix OK ». Il confirme que la page est ouverte, qu’elle reçoit les réglages et qu’elle récupère des vignettes depuis l’API. Les commandes de placement nécessitent vMix 27 ou ultérieur.
 6. Choisir l’habillage de chaque layer : texte sur l’image, au-dessus ou en dessous ; fond activé ou transparent ; vumètre dans l’image ou à côté. Avec un texte sans fond, le tally colore le texte. Augmenter l’espacement du modèle si les habillages extérieurs ont besoin de place.
@@ -173,6 +177,8 @@ Une source de type Output, ou nommée OUTPUT / PGM / PROGRAMME, utilise les nive
 Dans les anciennes configurations sans `PC` ni `Config`, les vumètres OUTPUT / PGM sont masqués par défaut. Un réglage `vu: true` explicite reste respecté, avec le Master ou le bus indiqué dans le nom. Cette préférence est conservée dans les URL de rappel et lors de l’import dans la configuration ; les vumètres des autres sources gardent leur comportement habituel.
 
 Activer « Décompte vidéo / infos liste » pour afficher le temps restant d’un média et son indicateur de boucle. Pour une source `VideoList`, l’habillage ajoute le titre renvoyé par vMix et le temps écoulé, comme `player.html`. Ces informations suivent aussi la liste lorsqu’elle passe sur OUTPUT / PGM, un Mix ou une source Virtual. Le changement de média met les informations à jour ; une caméra ou une liste vide les masque. Le décompte conserve sa taille réduite et les vumètres restent contrôlés par leur réglage indépendant.
+
+Pour un média hors liste, le décompte tient compte des points **Mark In** et **Mark Out** de vMix. Si le début est à 10 s et la fin à 40 s, il reste 30 s avant le début et 15 s à la position 25 s. Le temps écoulé part de zéro au point In. Sans point In ou Out, le calcul utilise le début ou la fin du fichier. Ces règles s’appliquent aussi à `player.html`.
 
 Avec vMix 30, le temps écoulé et le décompte d’une `VideoList` utilisent les attributs `totalPosition`, `totalRemaining` et `totalDuration` du nœud `<list>`. vMix calcule ces totaux selon les éléments activés et ses options de lecture. Sans ces attributs, le décompte utilise la durée et la position du clip courant. Le réglage « Auto Next » n’étant pas exposé explicitement dans l’API XML, aucune icône d’enchaînement n’est affichée.
 
@@ -199,7 +205,9 @@ Chaque écran est au format 16:9, et chaque vignette vidéo conserve aussi ce fo
 | 7 | Grand PGM en haut à gauche et 12 sources autour | 13 |
 | 8 | Grand PVW en haut à droite et 12 sources autour | 13 |
 
-Chaque preset s’applique à l’écran sélectionné. Un preset ne fixe pas le nombre d’écrans. Les layers dont l’entrée porte un nom PGM / Programme ou PVW / Preview sont placés dans les zones correspondantes. Si ces noms ne sont pas trouvés, l’ordre des sources et des layers sert d’affectation.
+Chaque preset s’applique à l’écran sélectionné. Lorsqu’une disposition réserve une case PVW ou PGM, OpenMultiview réutilise l’entrée **Preview** ou **Output** de vMix, même renommée. Les retours déjà nommés PVW, Preview, PGM ou Programme restent reconnus. Si le retour manque, l’application demande sa création à vMix et attend son identifiant avant de l’affecter. Les écrans partagent ces entrées. Une grille seule ne crée aucun retour.
+
+Dans **Sources & layers**, le menu **Source du layer** permet aussi d’ajouter un retour manquant à une vignette. Si vMix ne confirme pas l’ajout, vérifier les entrées Preview et Output dans vMix avant de réappliquer la disposition. Enregistrer le preset vMix pour conserver les entrées.
 
 Des grilles de 12 et 16 sources sont aussi disponibles pour les écrans répartis sur plusieurs entrées vMix.
 

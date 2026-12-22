@@ -10,7 +10,10 @@ function fakeVmix(count = 16) {
             calls.push({name, ...args});
             if(name === failure && name !== 'AddInput') { failure = undefined; throw new Error('Interruption simulée'); }
             if(name === 'AddInput') {
-                inputs.push({key: 'created-' + nextId++, number: Math.max(...inputs.map(i => i.number)) + 1, title: args.Value, type: args.Value.startsWith('Browser|') ? 'Browser' : 'Colour', layers: []});
+                const [type, filename] = args.Value.split('|');
+                assert.ok(['Browser', 'Colour', 'Preview', 'Output'].includes(type));
+                if(type === 'Preview' || type === 'Output') assert.equal(filename, '');
+                inputs.push({key: 'created-' + nextId++, number: Math.max(0, ...inputs.map(i => i.number)) + 1, title: filename ? args.Value : type, type, layers: []});
                 if(failure === name) { failure = undefined; throw new Error('Réponse perdue après création'); }
                 return;
             }

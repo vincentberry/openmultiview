@@ -24,6 +24,7 @@
         ['Connexion vMix à vérifier', 'Check the vMix connection', 'Comprobar la conexión con vMix'],
         ['État de la connexion', 'Connection status', 'Estado de la conexión'],
         ['Connecter à vMix', 'Connect to vMix', 'Conectar con vMix'],
+        ['Ouvrir cet écran en local après avoir lancé OpenMultiview Offline', 'Open this screen locally after starting OpenMultiview Offline', 'Abrir esta pantalla en local tras iniciar OpenMultiview Offline'],
         ['Tester la connexion', 'Test connection', 'Probar conexión'],
         ['Tester l’API dans un onglet ↗', 'Test the API in a tab ↗', 'Probar la API en una pestaña ↗'],
         ['Ouvrir la configuration locale ↗', 'Open local configuration ↗', 'Abrir la configuración local ↗'],
@@ -196,6 +197,8 @@
         ['Couleur :', 'Color:', 'Color:'],
         ['Taille :', 'Size:', 'Tamaño:'],
         ['Aucune source', 'No source', 'Sin fuente'],
+        ['Ajouter Preview (PVW) dans vMix', 'Add Preview (PVW) in vMix', 'Añadir Preview (PVW) en vMix'],
+        ['Ajouter Output (PGM) dans vMix', 'Add Output (PGM) in vMix', 'Añadir Output (PGM) en vMix'],
         ['Désactivé', 'Disabled', 'Desactivado'],
         ['Aucun layer configurable', 'No configurable layer', 'No hay ningún layer configurable'],
         ['Layer désactivé', 'Layer disabled', 'Layer desactivado'],
@@ -306,6 +309,8 @@
         ['Audio de l’input', 'Input audio', 'Audio de la entrada']
     );
     catalog.patterns.push(
+        ['vMix n’a pas confirmé la création de (PVW|PGM)\\. Vérifiez les entrées dans vMix avant de réessayer\\.', 'vMix did not confirm creation of $1. Check the inputs in vMix before retrying.', 'vMix no confirmó la creación de $1. Comprueba las entradas en vMix antes de volver a intentarlo.'],
+        ['Création non confirmée pour (.+)\\. Les cases restent vides\\. Vérifiez les entrées Preview et Output dans vMix, puis réappliquez la disposition\\.', 'Creation of $1 was not confirmed. These slots remain empty. Check the Preview and Output inputs in vMix and reapply the layout.', 'No se confirmó la creación de $1. Las casillas siguen vacías. Comprueba las entradas Preview y Output en vMix y vuelve a aplicar el diseño.'],
         ['Thème (.*) appliqué à l’écran (\\d+)\\.', '$1 theme applied to screen $2.', 'Tema $1 aplicado a la pantalla $2.'],
         ['Écran (\\d+) · Plan des layers', 'Screen $1 · Layer plan', 'Pantalla $1 · Plano de layers'],
         ['Layer (\\d+) · Entrée (\\d+)', 'Layer $1 · Input $2', 'Layer $1 · Entrada $2'],

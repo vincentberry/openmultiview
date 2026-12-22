@@ -434,15 +434,23 @@
                 loadScreen();
             };
         }
-        // The vMix browser has its own permission store, separate from Chrome.
-        // Give the operator a gesture inside this view if permission is pending.
+        // The embedded browser has its own permissions. The local link is
+        // opt-in because the companion may not be running on the new PC.
         window.addEventListener('openmultiview-connection', () => {
-            if(vmixConnection.state !== 'permission' || $('#allowViewerAccess').length) return;
-            $('<button id="allowViewerAccess" type="button">Connecter à vMix</button>').on('click', () => {
-                if(localNetwork) localNetwork.request();
-                pollVmix(true);
-                pollBridge();
-            }).appendTo('.warning');
+            if(vmixConnection.state === 'permission' && !$('#allowViewerAccess').length) {
+                $('<button id="allowViewerAccess" type="button">Connecter à vMix</button>').on('click', () => {
+                    if(localNetwork) localNetwork.request();
+                    pollVmix(true);
+                    pollBridge();
+                }).appendTo('.warning');
+            }
+            if(location.protocol === 'https:' && ['permission', 'denied', 'unreachable'].includes(vmixConnection.state) &&
+                M.isLoopbackURL('http://' + vMixSettings.IP + ':' + vMixSettings.port) && !$('#localViewer').length) {
+                const local = new URL('http://127.0.0.1:8090/index.html');
+                local.search = location.search;
+                local.hash = location.hash;
+                $('<a id="localViewer">Ouvrir cet écran en local après avoir lancé OpenMultiview Offline</a>').attr('href', local.href).appendTo('.warning');
+            }
         });
         window.addEventListener('openmultiview-network', () => { vmixConnection.nextAttempt = 0; nextBridgeProbe = 0; });
         connect();
@@ -797,7 +805,14 @@
             details.append($('<span>').attr('data-audio-source', route).text('Vumètre : ' + (route === 'master' ? 'Master' : route === 'input' ? 'Audio de l’input' : 'BUS ' + route.slice(3)) +
                 (audioInput.audioAvailable === false && route !== 'input' ? ' · indisponible dans vMix' : '')));
         }
-        B.candidates(vMixInputs, s).filter(i => i.key !== layer.sourceKey).forEach(input => source.append(new Option('Entrée ' + input.number + ' · ' + (input.title || input.key), input.key, false, !blank && input.key === layer.inputKey)));
+        const available = B.candidates(vMixInputs, s).filter(i => i.key !== layer.sourceKey);
+        for(const [role, label] of [['PVW', 'Ajouter Preview (PVW) dans vMix'], ['PGM', 'Ajouter Output (PGM) dans vMix']]) {
+            if(available.some(i => M.role(i) === role)) continue;
+            const option = new Option(label, 'add-' + role);
+            option.dataset.monitor = role;
+            source.append(option);
+        }
+        available.forEach(input => source.append(new Option('Entrée ' + input.number + ' · ' + (input.title || input.key), input.key, false, !blank && input.key === layer.inputKey)));
         if(blank) source.val('');
         const settings = getTileSettings(layer.layerKey, layer.inputKey);
         const tallySelect = $('[data-tile-style="tallyMix"]');
@@ -810,10 +825,16 @@
         if(building || applying) return;
         const layer = editableLayers().find(l => l.layerKey === vMixSettings.selectedInputKey);
         if(!layer) return;
-        const sourceKey = this.value || null;
+        const role = this.selectedOptions[0]?.dataset.monitor;
+        let sourceKey = this.value || null;
         publish(); building = true; receiving = true;
         $('.config-page input, .config-page select, .config-page button').prop('disabled', true);
         try {
+            if(role) {
+                const monitor = await B.ensureMonitor({role, screen: state.screens[screenIndex], readInputs: readLiveInputs, command});
+                if(!monitor) throw new Error('vMix n’a pas confirmé la création de ' + role + '. Vérifiez les entrées dans vMix avant de réessayer.');
+                sourceKey = monitor.key;
+            }
             const updated = await B.assignLayer({screen: state.screens[screenIndex], layer, sourceKey, readInputs: readLiveInputs, command});
             saveOrUpdateEntry(updated.tiles, layer.layerKey, {...getTileSettings(layer.layerKey, layer.inputKey), enabled: sourceKey !== null});
             state.screens[screenIndex] = updated;
@@ -981,17 +1002,14 @@
     async function buildTemplates(targets, restore = {}) {
         if(building || applying) return false;
         publish();
-        // Refresh the source list before creating inputs; missing slots stay empty.
-        try {
-            const inputs = await readLiveInputs();
-            targets.forEach(({index, template}) => B.selectSources(inputs, state.screens[index], template));
-        } catch(error) { notice(error.message); return false; }
         building = true;
         receiving = true;
         $('.config-page input, .config-page select, .config-page button').prop('disabled', true);
         document.body.classList.add('is-building');
         let success = false;
+        const attemptedMonitors = new Set(), missing = new Set();
         try {
+            await readLiveInputs();
             for(const {index, template} of targets) {
                 notice('Construction du multiview de l’écran ' + (index + 1) + '…');
                 const s = state.screens[index];
@@ -1012,7 +1030,11 @@
                 const candidate = s.inputs.length === 1 ? M.resolveSource(vMixInputs, s.inputs[0]) : null;
                 const shared = candidate && state.screens.some((other, n) => n !== index && (other.inputs.some(ref => M.resolveSource(vMixInputs, ref) === candidate) || M.collectLayers(vMixInputs, other.inputs, M.activeLayersFor(other, vMixInputs)).layers.some(l => l.sourceKey === candidate.key)));
                 const reusableRoot = candidate && !shared && candidate.layers.length && /^(Colour|Color)$/i.test(candidate.type) ? candidate.key : null;
-                const result = await B.build({screen: M.clone(s), template, pc: state.pc, index, readInputs: readLiveInputs, command, reusableRoot,
+                const screen = M.clone(s);
+                // A fresh layout resets per-layer switches. A saved preset
+                // must keep its explicitly disabled monitor slots disabled.
+                if(!restore[index]) delete screen.layerSources;
+                const result = await B.build({screen, template, pc: state.pc, index, readInputs: readLiveInputs, command, reusableRoot, attemptedMonitors,
                     displayURL: () => browserURL(index), save: async (managed, planned) => {
                         state.screens[index].managed = managed;
                         state.screens[index].inputs = [managed.root];
@@ -1024,6 +1046,7 @@
                         state.updated = M.nextUpdate(state.updated); persist(); links();
                         loadScreen();
                     }});
+                result.missingMonitors.forEach(role => missing.add(role));
                 state.screens[index].inputs = result.inputs;
                 state.screens[index].managed = result.managed;
                 state.screens[index].layout = restore[index] && previousManaged ? B.rebindLayout(restore[index], previousManaged, result.managed) : result.layout;
@@ -1046,9 +1069,8 @@
             loadScreen();
         }
         if(success) {
-            const missing = [...new Set(targets.flatMap(({index, template}) => template.slots.filter((slot, n) => ['PGM', 'PVW'].includes(slot.label) && !state.screens[index].managed.sources[n]).map(slot => slot.label)))];
-            notice('Disposition appliquée dans vMix. Enregistrez votre preset vMix pour conserver les entrées et leurs IDs.' +
-                (missing.length ? ' Cases réservées à ' + missing.join(' / ') + ' laissées vides : ajoutez les entrées Preview / Output dans vMix, puis réappliquez ce preset pour les affecter.' : ''));
+            notice(missing.size ? 'Création non confirmée pour ' + [...missing].join(' / ') + '. Les cases restent vides. Vérifiez les entrées Preview et Output dans vMix, puis réappliquez la disposition.' :
+                'Disposition appliquée dans vMix. Enregistrez votre preset vMix pour conserver les entrées et leurs IDs.');
         }
         return success;
     }

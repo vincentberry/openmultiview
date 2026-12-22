@@ -182,6 +182,48 @@ function mediaNode(attributes, totals) {
         getElementsByTagName: name => name === 'list' && list ? [list] : []};
 }
 
+test('standalone media time is relative to the marked range and stops at both ends', () => {
+    for(const type of ['Video', 'Audio']) {
+        for(const [position, elapsed, left] of [[0, 0, 30000], [10000, 0, 30000], [23750, 13750, 16250], [40000, 30000, 0], [60000, 30000, 0]]) {
+            const node = mediaNode({type, duration: '60000', position: String(position), markIn: '10000', markOut: '40000', loop: 'True'});
+            const timing = M.mediaTiming({type, ...M.readMediaTiming(node)});
+            assert.deepEqual(timing, {elapsed, timeLeft: left, duration: 30000, usesListTiming: false, loop: true});
+        }
+    }
+});
+
+test('a single mark, removed marks and invalid values do not leave stale or negative countdowns', () => {
+    const input = {type: 'Video'};
+    for(const [marks, duration, elapsed, left] of [
+        [{markin: '10000'}, 50000, 5000, 45000],
+        [{markOut: '30000'}, 30000, 15000, 15000],
+        [{MarkIn: '5000', MarkOut: '25000'}, 20000, 10000, 10000],
+        [{markIn: '10000', markOut: '9000'}, 50000, 5000, 45000],
+        [{markIn: 'NaN', markOut: '0'}, 60000, 15000, 45000],
+        [{markIn: '-1', markOut: '90000'}, 60000, 15000, 45000],
+        [{}, 60000, 15000, 45000]
+    ]) {
+        Object.assign(input, M.readMediaTiming(mediaNode({...marks, type: 'Video', duration: '60000', position: '15000'})));
+        assert.deepEqual(M.mediaTiming(input), {elapsed, timeLeft: left, duration, usesListTiming: false, loop: false});
+    }
+});
+
+test('direct, virtual, program and mix countdowns refresh with clip marks and leave lists unchanged', () => {
+    const scope = timerScope();
+    Object.assign(scope.vMixInputs[0], {markIn: '10000', markOut: '57000'});
+    for(const i of [0, 2, 3, 4]) assert.equal(scope.getLayerTimerInfo(scope.vMixInputs[i]).timeLeft, 2000);
+    const {elements} = renderedTimer(scope);
+    scope.updateLayerTimers();
+    assert.equal(elements['.layerTimerValue'].text, '00:00:02.00');
+    scope.vMixInputs[0].markOut = '56000';
+    scope.updateLayerTimers();
+    assert.equal(elements['.layerTimerValue'].text, '00:00:01.00');
+    scope.vMixInputs[0].type = 'VideoList';
+    assert.equal(scope.getLayerTimerInfo(scope.vMixInputs[0]).timeLeft, 5000);
+    scope.vMixInputs[0].list = {totalPosition: '15000', totalRemaining: '75000', totalDuration: '90000'};
+    assert.equal(scope.getLayerTimerInfo(scope.vMixInputs[2]).timeLeft, 75000);
+});
+
 test('vMix 30 list totals supply elapsed, duration and the authoritative remaining time', () => {
     const node = mediaNode({type: 'VideoList', duration: '60000', position: '55000', loop: 'True'},
         {totalPosition: '3566063', totalRemaining: '2512', totalDuration: '3568575'});
@@ -266,6 +308,14 @@ function playerScope() {
     scope.updateVU = () => {};
     return {scope, elements};
 }
+
+test('player.html shows elapsed and remaining time within the marked range of a video', () => {
+    const {scope, elements} = playerScope();
+    const clip = mediaNode({type: 'Video', duration: '60000', position: '23750', markIn: '10000', markOut: '40000'});
+    scope.vMixRefresh({getElementsByTagName: () => [{innerHTML: '1'}], querySelector: () => clip});
+    assert.equal(elements.countdown_player.textContent, '00:00:16.25');
+    assert.equal(elements.time_player.textContent, '00:00:13.75');
+});
 
 test('player.html uses the same list totals through the main programme, a Mix and a Virtual input', () => {
     const {scope, elements} = playerScope();

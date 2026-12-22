@@ -12,12 +12,16 @@ function escapeHTML(value) {
 }
 var localNetwork = typeof MultiviewConnection === 'undefined' ? null : MultiviewConnection.createAccess({href: window.location.href,
     navigator: typeof navigator === 'undefined' ? null : navigator,
+    viewer: !document.body.classList.contains('config-page') && ['Config', 'Inputs', 'Input', 'PC'].some(key => sourceParameters.has(key)),
     changed: function() { if(window.dispatchEvent && typeof CustomEvent !== 'undefined') window.dispatchEvent(new CustomEvent('openmultiview-network')); }});
 async function fetchWithTimeout(url, options = {}, timeout = 5000) {
-    if(localNetwork) { await localNetwork.ready; localNetwork.assertAllowed(url); }
-    var controller = new AbortController();
-    var timer = setTimeout(function(){ controller.abort(); }, timeout);
-    return fetch(url, Object.assign({}, localNetwork ? localNetwork.options(url) : {}, options, {signal: controller.signal})).finally(function(){ clearTimeout(timer); });
+    const send = async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeout);
+        try { return await fetch(url, Object.assign({}, localNetwork ? localNetwork.options(url) : {}, options, {signal: controller.signal})); }
+        finally { clearTimeout(timer); }
+    };
+    return localNetwork ? localNetwork.run(url, options, send) : send();
 }
 
 var vMixSettings = {

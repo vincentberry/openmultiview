@@ -25,6 +25,46 @@ test('online pages wait for an explicit connection gesture and respect a denied 
     assert.deepEqual(access.options('http://127.0.0.1:8088/api'), {targetAddressSpace: 'loopback'});
 });
 
+test('a portable viewer can read vMix when embedded Chromium reports prompt but allows the request', async () => {
+    const browser = permissionBrowser();
+    const access = C.createAccess({href: 'https://vincentberry.github.io/openmultiview/viewer.html?Screen=1', viewer: true, navigator: browser.navigator});
+    const api = 'http://127.0.0.1:8088/api';
+    let sent = 0;
+    const send = async () => { sent++; return {ok: true}; };
+    for(const url of ['http://vmix.local:8088/api', api + '/?Function=Cut', 'http://127.0.0.1:8090/control-api']) {
+        await assert.rejects(access.run(url, {}, send), error => error.permission === 'prompt');
+    }
+    await assert.rejects(access.run(api, {method: 'POST'}, send), error => error.permission === 'prompt');
+    assert.equal(sent, 0);
+    for(let i = 0; i < 3; i++) await access.run(api, {}, send);
+    assert.equal(sent, 3);
+    assert.doesNotThrow(() => access.assertAllowed('http://127.0.0.1:8090/control-api'));
+    assert.throws(() => access.assertAllowed(api + '/?Function=Cut'));
+    assert.throws(() => access.assertAllowed(api, {method: 'POST'}));
+    assert.throws(() => access.assertAllowed('http://127.0.0.1:8181/api'));
+    assert.throws(() => access.assertAllowed('http://vmix.local:8088/api'));
+    browser.change('denied');
+    await assert.rejects(access.run(api, {}, send), error => error.permission === 'denied');
+    assert.equal(sent, 3);
+});
+
+test('a blocked viewer asks once, preserves explicit denials and supports a manual retry', async () => {
+    const api = 'http://localhost:8088/api';
+    const browser = permissionBrowser();
+    const args = {href: 'https://vincentberry.github.io/openmultiview/viewer.html', viewer: true, navigator: browser.navigator};
+    const access = C.createAccess(args);
+    let sent = 0;
+    const fail = async () => { sent++; throw new TypeError('Failed to fetch'); };
+    await assert.rejects(C.createAccess({...args, viewer: false}).run(api, {}, fail), error => error.permission === 'prompt');
+    for(let i = 0; i < 3; i++) await assert.rejects(access.run(api, {}, fail), error => error.permission === 'prompt');
+    assert.equal(sent, 1);
+    access.request();
+    await access.run(api, {}, async () => ({ok: true}));
+    browser.change('denied');
+    await assert.rejects(C.createAccess(args).run(api, {}, fail), error => error.permission === 'denied');
+    assert.equal(sent, 1);
+});
+
 test('local configuration and older CEF do not query unsupported browser permissions', async () => {
     for(const href of ['http://127.0.0.1:8090/config.html', 'http://localhost:8090/config.html']) {
         const browser = permissionBrowser('denied');

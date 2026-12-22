@@ -580,13 +580,96 @@ test('large presets use the first available sources and leave every other slot e
     }
 });
 
-test('missing Preview and Program keep their reserved slots and are picked up on the next application', async () => {
+test('a production preset adds native monitors once, keeps cameras and shares the monitors across screens', async () => {
     const api = fakeVmix(3);
     api.inputs.forEach((i, n) => i.title = 'Camera ' + (n + 1));
+    api.failNext('AddInput');
     const first = await B.build(options(api, M.screen(), 'preset-1'));
-    assert.deepEqual(first.managed.sources.slice(0, 5), [null, null, 'camera-1', 'camera-2', 'camera-3']);
-    api.inputs.push({key: 'preview', number: 40, title: 'Preview', type: 'Preview', layers: []}, {key: 'program', number: 41, title: 'Output', type: 'Output', layers: []});
+    const [pvw, pgm] = first.managed.sources;
+    assert.deepEqual(first.managed.sources.slice(0, 5), ['created-4', 'created-5', 'camera-1', 'camera-2', 'camera-3']);
+    assert.deepEqual(api.inputs.find(i => i.key === first.managed.parts[0]).layers.slice(0, 2).map(l => l.inputKey), [pvw, pgm]);
+    api.inputs.find(i => i.key === pvw).title = 'Avant';
+    api.inputs.find(i => i.key === pgm).title = 'Antenne';
     const second = await B.build(options(api, {...M.screen(first.inputs), managed: first.managed, layout: first.layout}, 'preset-1'));
-    assert.deepEqual(second.managed.sources.slice(0, 5), ['preview', 'program', 'camera-1', 'camera-2', 'camera-3']);
+    assert.deepEqual(second.managed.sources, first.managed.sources);
     assert.equal(second.managed.root, first.managed.root);
+    const other = await B.build({...options(api, M.screen(), 'preset-2'), index: 1});
+    assert.deepEqual(other.managed.sources.slice(0, 2), [pgm, pvw]);
+    assert.deepEqual(api.calls.filter(c => c.name === 'AddInput' && /^(Preview|Output)/.test(c.Value)).map(c => c.Value), ['Preview|', 'Output|']);
+    assert.ok(!api.calls.some(c => [pgm, pvw].includes(c.Input) || ['ActiveInput', 'PreviewInput', 'Cut'].includes(c.name)));
+});
+
+test('only requested monitor roles are added, never for a grid or a source preview', async () => {
+    for(const [id, expected] of [['quad', []], ['preset-5', ['Output|']], ['preset-6', ['Output|']], ['preset-8', ['Preview|']], ['production', ['Preview|', 'Output|']], ['hero', ['Output|']]]) {
+        const api = fakeVmix(3);
+        api.inputs.forEach(i => i.title = 'Camera ' + i.number);
+        const args = options(api, {...M.screen(), videoInputs: ['camera-3', 'camera-2']}, id);
+        B.selectSources(api.inputs, args.screen, args.template);
+        assert.equal(api.calls.length, 0);
+        const result = await B.build(args);
+        assert.deepEqual(api.calls.filter(c => c.name === 'AddInput' && /^(Preview|Output)/.test(c.Value)).map(c => c.Value), expected);
+        assert.deepEqual(result.managed.sources.filter(k => k?.startsWith('camera')), ['camera-3', 'camera-2']);
+        assert.deepEqual(result.missingMonitors, []);
+    }
+});
+
+test('one existing named return is retained, and delayed XML does not cause a second AddInput', async () => {
+    const api = fakeVmix(2);
+    api.inputs[1].title = 'Camera';
+    const args = options(api, M.screen(), 'preset-3');
+    let hidden = 2;
+    args.readInputs = async () => (await api.readInputs()).filter(i => i.type !== 'Output' || hidden-- <= 0);
+    const result = await B.build(args);
+    assert.deepEqual(result.managed.sources.slice(0, 3), ['camera-1', 'created-3', 'camera-2']);
+    assert.equal(api.calls.filter(c => c.Value === 'Output|').length, 1);
+    assert.equal(api.calls.filter(c => c.Value === 'Preview|').length, 0);
+    const monitor = await B.ensureMonitor({...args, role: 'PGM'});
+    assert.equal(monitor.key, 'created-3');
+});
+
+test('a failed monitor creation leaves an empty slot and can be retried without touching other assignments', async () => {
+    const api = fakeVmix(2);
+    api.inputs[0].title = 'Camera';
+    const args = options(api, M.screen(), 'preset-3');
+    args.command = (name, data) => {
+        if(data.Value === 'Preview|') throw new Error('Unsupported');
+        return api.command(name, data);
+    };
+    const result = await B.build(args);
+    assert.deepEqual(result.missingMonitors, ['PVW']);
+    assert.deepEqual(result.managed.sources.slice(0, 3), [null, 'camera-2', 'camera-1']);
+    const screen = {...M.screen(result.inputs), managed: result.managed, layout: result.layout};
+    const restored = await B.build(options(api, screen, 'preset-3'));
+    assert.equal(restored.managed.root, screen.managed.root);
+    assert.equal(restored.managed.sources[0], api.inputs.find(i => i.type === 'Preview').key);
+    assert.deepEqual(restored.managed.sources.slice(1), screen.managed.sources.slice(1));
+});
+
+test('a recreated monitor replaces its stale manual assignment even when media names contain PGM or Preview', async () => {
+    const api = fakeVmix(4);
+    Object.assign(api.inputs[2], {type: 'Video', title: 'Preview.mp4'});
+    Object.assign(api.inputs[3], {type: 'VideoList', title: 'PGM compilation'});
+    const first = await B.build(options(api, M.screen(), 'preset-3'));
+    const screen = {...M.screen(first.inputs), managed: first.managed, layout: first.layout,
+        layerSources: [{parent: first.managed.root, layer: 1, source: 'camera-1'}]};
+    api.inputs.splice(0, 2);
+    const second = await B.build(options(api, screen, 'preset-3'));
+    const rows = B.rebindLayerSources(screen.layerSources, first.managed, second.managed);
+    assert.equal(rows[0].source, api.inputs.find(i => i.type === 'Preview').key);
+    assert.equal(second.managed.sources[1], api.inputs.find(i => i.type === 'Output').key);
+    assert.deepEqual(second.managed.sources.slice(2, 4), ['camera-3', 'camera-4']);
+});
+
+test('manual camera overrides and deliberately disabled monitor slots are preserved on recall', async () => {
+    const api = fakeVmix(4);
+    const first = await B.build(options(api, M.screen(), 'preset-1'));
+    const screen = {...M.screen(first.inputs), managed: first.managed, layout: first.layout,
+        layerSources: [{parent: first.managed.parts[0], layer: 1, source: null}]};
+    screen.managed.sources[1] = 'camera-3';
+    api.inputs.splice(0, 2);
+    const count = api.calls.length;
+    const result = await B.build(options(api, screen, 'preset-1'));
+    assert.deepEqual(result.managed.sources.slice(0, 2), [null, 'camera-3']);
+    assert.deepEqual(result.missingMonitors, []);
+    assert.ok(!api.calls.slice(count).some(c => c.name === 'AddInput'));
 });

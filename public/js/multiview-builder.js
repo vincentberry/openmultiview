@@ -2,26 +2,35 @@
 (function(root) {
     const M = typeof module !== 'undefined' ? require('./multiview-model') : root.MultiviewModel;
     const HTML_LAYER = M.HTML_LAYER;
+    const monitorTypes = {PVW: 'Preview', PGM: 'Output'};
+    // The XML is authoritative even when the AddInput response is lost.
+    async function addInput(inputs, value, readInputs, command, matches) {
+        const before = new Set(inputs.map(i => i.key));
+        let creationError;
+        try { await command('AddInput', {Value: value}); }
+        catch(error) {
+            if(error.code === 'LOCAL_NETWORK_ACCESS') throw error;
+            creationError = error;
+        }
+        for(let attempt = 0; attempt < 10; attempt++) {
+            if(attempt) await new Promise(resolve => setTimeout(resolve, 100));
+            const created = (await readInputs()).filter(i => !before.has(i.key) && (!matches || matches(i)));
+            if(created.length === 1) return created[0];
+            if(created.length > 1) break;
+        }
+        // A missing monitor should leave its own slot empty on older versions.
+        if(matches) return null;
+        if(creationError) throw creationError;
+        throw new Error('Impossible d’identifier l’entrée créée. Vérifiez les entrées vMix avant de relancer.');
+    }
     async function ensureInput({kind, label, current, record, pc, index, readInputs, command, remember}) {
-        let inputs = await readInputs();
+        const inputs = await readInputs();
         const name = 'MV · ' + pc + ' · Écran ' + (index + 1) + ' · ' + label;
         let input = inputs.find(i => i.key === current) || inputs.find(i => i.title === name);
         if(!input) {
-            const before = new Set(inputs.map(i => i.key));
             // Create the browser independently of the potentially long recall URL.
             const value = kind === 'browser' ? 'Browser|about:blank' : 'Colour|' + (kind === 'root' ? 'Black' : 'Transparent');
-            let creationError;
-            try { await command('AddInput', {Value: value}); } catch(error) { creationError = error; }
-            let created = [];
-            for(let attempt = 0; attempt < 8; attempt++) {
-                inputs = await readInputs();
-                created = inputs.filter(i => !before.has(i.key));
-                if(created.length) break;
-                await new Promise(resolve => setTimeout(resolve, 100));
-            }
-            if(!created.length && creationError) throw creationError;
-            if(created.length !== 1) throw new Error('Impossible d’identifier l’entrée créée. Vérifiez les entrées vMix avant de relancer.');
-            input = created[0];
+            input = await addInput(inputs, value, readInputs, command);
         }
         if(kind === 'browser' ? !M.isBrowser(input) : !/^(Colour|Color)$/i.test(input.type || '')) throw new Error('Le type de l’entrée ' + (input.title || input.key) + ' ne permet pas sa réutilisation.');
         record(input.key);
@@ -48,29 +57,47 @@
         const eligible = inputs.filter(i => !owned.has(i.key) && !M.isBrowser(i) && !M.isGeneratedMultiview(i) && (!(i.layers || []).length || M.role(i) || /^(Mix|Virtual)$/i.test(i.type || '')) && !/^(Audio|AudioFile|AudioInput|AudioCapture|WASAPI|ASIO)$/i.test(i.type || ''));
         return [...new Map([...existing, ...eligible].filter(i => !owned.has(i.key) && !M.isBrowser(i) && !M.isGeneratedMultiview(i)).map(i => [i.key, i])).values()];
     }
+    function monitorSource(pool, role) {
+        const type = monitorTypes[role].toLowerCase();
+        return pool.find(i => i.type?.toLowerCase() === type) || pool.find(i => M.role(i) === role) || null;
+    }
+    async function ensureMonitor({role, screen, readInputs, command}) {
+        if(!Object.hasOwn(monitorTypes, role)) throw new Error('Source de contrôle inconnue.');
+        const inputs = await readInputs();
+        const existing = monitorSource(candidates(inputs, screen), role);
+        if(existing) return existing;
+        // vMix AddInput takes Type|Filename. Preview and Output have no file.
+        const type = monitorTypes[role];
+        return addInput(inputs, type + '|', readInputs, command, i => i.type?.toLowerCase() === type.toLowerCase());
+    }
     function selectSources(inputs, screen, template) {
         const pool = candidates(inputs, screen);
-        if(screen.videoInputs && screen.videoInputs.length) {
-            const selected = screen.videoInputs.map(key => pool.find(i => i.key === key)).filter(Boolean);
-            const reserved = template.slots.map(slot => ['PGM', 'PVW'].includes(slot.label) ? pool.find(i => M.role(i) === slot.label) || null : null);
-            const regular = selected.filter(i => !reserved.includes(i));
-            let n = 0;
-            return template.slots.map((slot, index) => ['PGM', 'PVW'].includes(slot.label) ? reserved[index] : regular[n++] || null);
+        const reserved = template.slots.map(({label}) => Object.hasOwn(monitorTypes, label) ? monitorSource(pool, label) : null);
+        if(!screen.videoInputs?.length && screen.managed?.template === template.id && screen.managed.sources.length === template.slots.length) {
+            return screen.managed.sources.map((key, n) => pool.find(i => i.key === key) || reserved[n]);
         }
-        if(screen.managed && screen.managed.template === template.id && screen.managed.sources.length === template.slots.length) return screen.managed.sources.map((key, n) => pool.find(i => i.key === key) || (['PGM', 'PVW'].includes(template.slots[n].label) ? pool.find(i => M.role(i) === template.slots[n].label) : null) || null);
-        const chosen = [];
-        for(const slot of template.slots) {
-            if(slot.label !== 'PGM' && slot.label !== 'PVW') { chosen.push(null); continue; }
-            chosen.push(pool.find(i => M.role(i) === slot.label && !chosen.includes(i)) || null);
-        }
-        for(let n = 0; n < chosen.length; n++) {
-            if(!chosen[n] && !['PGM', 'PVW'].includes(template.slots[n].label)) chosen[n] = pool.find(i => !chosen.includes(i)) || null;
-        }
-        return chosen;
+        const selected = screen.videoInputs?.length ? screen.videoInputs.map(key => pool.find(i => i.key === key)).filter(Boolean) : pool;
+        const regular = selected.filter(i => !reserved.includes(i));
+        let n = 0;
+        return template.slots.map((slot, index) => Object.hasOwn(monitorTypes, slot.label) ? reserved[index] : regular[n++] || null);
     }
-    async function build({screen, template, pc, index, readInputs, command, save, displayURL, reusableRoot}) {
+    async function build({screen, template, pc, index, readInputs, command, save, displayURL, reusableRoot, attemptedMonitors = new Set()}) {
         let inputs = await readInputs();
         const sources = selectSources(inputs, screen, template);
+        const previous = screen.managed?.template === template.id ? M.videoLayersFor(screen.managed) : [];
+        const missingMonitors = [];
+        for(const [n, {label}] of template.slots.entries()) {
+            if(!Object.hasOwn(monitorTypes, label)) continue;
+            if(previous[n] && screen.layerSources?.some(r => r.parent === previous[n].sourceKey && r.layer === previous[n].layerNumber && r.source === null)) {
+                sources[n] = null;
+                continue;
+            }
+            if(!sources[n] && !attemptedMonitors.has(label)) {
+                attemptedMonitors.add(label);
+                sources[n] = await ensureMonitor({role: label, screen, readInputs, command});
+            }
+            if(!sources[n]) missingMonitors.push(label);
+        }
         // Persist IDs immediately: an interrupted build can continue using the
         // inputs already created, without making a second set on retry.
         let managed = screen.managed ? M.clone(screen.managed) : {root: reusableRoot || null, browser: null, parts: [], sources: [], active: {}};
@@ -113,14 +140,23 @@
         const expected = [...videoLayers.filter(l => l.inputKey), ...usedParts.map((inputKey, n) => ({sourceKey: rootKey, layerNumber: n + 1, inputKey}))];
         const result = await repairBrowser({screen: {...screen, managed, ...planned}, pc, index, readInputs, command, displayURL, expected,
             save: async next => { managed = next.managed; await remember(); }});
-        return {managed: result.managed, ...planned};
+        return {managed: result.managed, ...planned, missingMonitors};
     }
     function rebindLayout(layout, before, after) {
         const ids = new Map([[before.root, after.root], ...before.parts.map((key, i) => [key, after.parts[i]])]);
         return layout.map(p => ({...p, source: ids.get(p.source) || p.source}));
     }
     function rebindLayerSources(rows, before, after) {
-        return rebindLayout(rows.map(r => ({...r, source: r.parent})), before, after).map((r, i) => ({parent: r.source, layer: r.layer, source: rows[i].source}));
+        const layers = M.videoLayersFor(before);
+        const slots = M.templates.find(t => t.id === before.template)?.slots;
+        return rebindLayout(rows.map(r => ({...r, source: r.parent})), before, after).map((r, i) => {
+            const old = rows[i];
+            const n = layers.findIndex(l => l.sourceKey === old.parent && l.layerNumber === old.layer);
+            // A recreated monitor has a new vMix ID. Never reassign the
+            // deleted ID over it when replaying a saved manual selection.
+            const replaced = old.source && old.source === before.sources[n] && Object.hasOwn(monitorTypes, slots?.[n]?.label);
+            return {parent: r.source, layer: r.layer, source: replaced ? after.sources[n] || null : old.source};
+        });
     }
     function browserNeedsRepair(screen, inputs) {
         const managed = screen.managed;
@@ -229,7 +265,7 @@
         if(next.managed) next.managed.active = M.activeLayersFor(next, inputs);
         return next;
     }
-    const api = {candidates, selectSources, build, rebindLayout, rebindLayerSources, assignLayer, HTML_LAYER, browserNeedsRepair, repairBrowser};
+    const api = {candidates, selectSources, ensureMonitor, build, rebindLayout, rebindLayerSources, assignLayer, HTML_LAYER, browserNeedsRepair, repairBrowser};
     if(typeof module !== 'undefined') module.exports = api;
     else root.MultiviewBuilder = api;
 })(typeof window !== 'undefined' ? window : globalThis);

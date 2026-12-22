@@ -663,7 +663,12 @@ div#clock {
     padding: 0.65em 1.2em;
     cursor: pointer;
 }
-#allowViewerAccess:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+#localViewer {
+    font: 500 clamp(14px, 1.3vw, 24px) sans-serif;
+    color: white;
+    text-underline-offset: .2em;
+}
+#allowViewerAccess:focus-visible, #localViewer:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 
 .settings {
     position: relative;

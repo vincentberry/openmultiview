@@ -12,6 +12,8 @@
         const duration = input.getAttribute('duration');
         const list = input.getAttribute('type') === 'VideoList' && input.getElementsByTagName('list')[0];
         return {duration, position: input.getAttribute('position'), video: !!duration || !!list,
+            markIn: input.getAttribute('markIn') ?? input.getAttribute('markin') ?? input.getAttribute('MarkIn'),
+            markOut: input.getAttribute('markOut') ?? input.getAttribute('markout') ?? input.getAttribute('MarkOut'),
             loop: input.getAttribute('loop') === 'True',
             list: list ? Object.fromEntries(['totalPosition', 'totalRemaining', 'totalDuration'].map(name => [name, list.getAttribute(name)])) : undefined};
     }
@@ -26,9 +28,19 @@
         if(!usesListTiming && !clipValid) return undefined;
         // Use the list's own remaining value: vMix accounts for enabled items
         // and playback options, which cannot be recovered from the clip alone.
-        return {elapsed: usesListTiming ? totalPosition : Math.max(position, 0),
-            timeLeft: usesListTiming ? totalRemaining : Math.max(duration - Math.max(position, 0), 0),
-            duration: usesListTiming ? totalDuration : duration, usesListTiming, loop: input.loop === true};
+        const loop = input.loop === true;
+        if(usesListTiming) return {elapsed: totalPosition, timeLeft: totalRemaining, duration: totalDuration, usesListTiming, loop};
+        if(input.type !== 'VideoList') {
+            // vMix positions are absolute in the original file, including
+            // when the playhead is parked before IN or has crossed OUT.
+            const markIn = milliseconds(input.markIn), markOut = milliseconds(input.markOut);
+            const start = markIn > 0 && markIn < duration ? markIn : 0;
+            const end = markOut > start && markOut <= duration ? markOut : duration;
+            const current = Math.max(start, Math.min(position, end));
+            return {elapsed: current - start, timeLeft: end - current, duration: end - start, usesListTiming, loop};
+        }
+        const elapsed = Math.max(position, 0);
+        return {elapsed, timeLeft: Math.max(duration - elapsed, 0), duration, usesListTiming, loop};
     }
     const MAX_SCREENS = 32;
     const HTML_LAYER = 10;
@@ -203,7 +215,7 @@
     }
     function isBrowser(input) {
         // The PC name may contain "URL"; generated Colour inputs remain video groups.
-        if(isGeneratedMultiview(input)) return false;
+        if(isGeneratedMultiview(input) || /^(Preview|Output)$/i.test(input?.type || '')) return false;
         return !!input && /https?:\/\/|\bbrowser\b|\bweb\s*(browser|page)\b|\bpage\s*web\b|\bwebsite\b|\burl\b/i.test([input.title, input.shortTitle, input.type].join(' '));
     }
     function isGeneratedMultiview(input) {
@@ -211,6 +223,9 @@
     }
     function role(input) {
         if(!input) return '';
+        if(/^Preview$/i.test(input.type || '')) return 'PVW';
+        if(/^Output$/i.test(input.type || '')) return 'PGM';
+        if(/^(Video|VideoList|Audio|AudioFile|Image|Photos)$/i.test(input.type || '')) return '';
         const label = [input.title, input.shortTitle].join(' ');
         if(/\b(pgm|program|programme|output)\b/i.test(label)) return 'PGM';
         if(/\b(pvw|prv|preview)\b/i.test(label)) return 'PVW';
@@ -457,8 +472,8 @@
         { id: 'six', name: 'Grille · 6 sources', slots: grid(3, 2) },
         { id: 'twelve', name: 'Grille · 12 sources', slots: grid(4, 3) },
         { id: 'sixteen', name: 'Grille · 16 sources', slots: grid(4, 4) },
-        { id: 'production', name: 'Production · 2 + 8', slots: [...grid(2, 1, 0, .5), ...grid(4, 2, .5, .5)] },
-        { id: 'hero', name: 'Programme · 1 + 6', slots: [slot(1/6, 0, 2/3, 2/3), ...grid(3, 2, 2/3, 1/3)] },
+        { id: 'production', name: 'Production · 2 + 8', slots: [slot(0, 0, .5, .5, 'PVW'), slot(.5, 0, .5, .5, 'PGM'), ...grid(4, 2, .5, .5)] },
+        { id: 'hero', name: 'Programme · 1 + 6', slots: [slot(1/6, 0, 2/3, 2/3, 'PGM'), ...grid(3, 2, 2/3, 1/3)] },
         { id: 'dual', name: 'Régie · 2 écrans', screens: ['production', 'nine'] }
     ];
     function templateFrames(slots, spacing = DEFAULT_SPACING) {
