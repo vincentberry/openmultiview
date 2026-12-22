@@ -48,6 +48,15 @@ El selector de idioma está en la cabecera del sitio y de la configuración.
 El idioma de visualización se incluye en las URL con `Lang=en` o `Lang=es`.
 Los nombres de las fuentes, los IDs y los ajustes de vMix permanecen intactos.
 
+## Cambiar de PC vMix
+
+En **Guardar y recuperar por URL**, elige **Portátil · sitio en línea**, pulsa
+**Actualizar las URL de vMix** y guarda el preset en vMix. Cada fuente HTML
+incluye los ajustes de su pantalla. En el nuevo PC, el preset puede cargar el
+sitio por Internet sin la aplicación. Para editar los ajustes en OpenMultiview,
+pulsa **Recuperar desde vMix**. Para trabajar sin Internet, conserva **Local ·
+sin conexión** y abre OpenMultiview antes de vMix.
+
 ## Sitio público y datos locales
 
 El sitio público no tiene cuentas ni una base central de configuraciones.

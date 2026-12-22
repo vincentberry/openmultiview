@@ -162,6 +162,10 @@ summary { color: #a8e8d0; cursor: pointer; padding: 6px 0; }
 .recall-row { border: 1px solid #40525b; border-radius: 7px; padding: 16px; margin-top: 16px; }
 .recall-heading { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .recall-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.display-mode, .recover-screens { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
+.display-mode .field, .recover-screens small { flex: 1 1 240px; }
+#displayModeHelp { margin-top: 10px; font-size: 14px; }
+.recover-screens { align-items: center; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .recall-row details { margin-top: 12px; }
 .recall-row textarea { min-height: 90px; font: 12px/1.5 Consolas, monospace; resize: vertical; overflow-wrap: anywhere; }
 @media(max-width: 1250px) {

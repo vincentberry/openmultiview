@@ -1,8 +1,15 @@
 (function(root) {
     const catalog = typeof module !== 'undefined' ? require('./locales.js') : root.OpenMultiviewLocales;
     catalog.text.push(
-        ['Pour les configurations volumineuses, les réglages sont placés après', 'For large configurations, settings are placed after', 'En las configuraciones grandes, los ajustes se colocan después de'],
-        ['dans le lien : le serveur reçoit une adresse courte, et le navigateur retrouve tous les réglages. Copiez le lien entier, y compris cette partie. Avec le compagnon actif, les sources HTML créées automatiquement utilisent un lien court lié au PC et à l’écran.', 'in the link: the server receives a short address and the browser restores all settings. Copy the whole link, including this part. With the companion running, automatically created HTML sources use a short link tied to the PC and screen.', 'en el enlace: el servidor recibe una dirección corta y el navegador recupera todos los ajustes. Copia el enlace completo, incluida esta parte. Con el servicio local activo, las fuentes HTML creadas automáticamente utilizan un enlace corto asociado al PC y a la pantalla.'],
+        [', choisissez', ', select', ', elige'],
+        ['puis', 'then', 'y luego'],
+        ['. Enregistrez le preset dans vMix avant de le transférer. Si vMix tourne sur le même PC que les écrans, gardez l’adresse', '. Save the preset in vMix before transferring it. If vMix runs on the same PC as the displays, keep the address', '. Guarda el preset en vMix antes de transferirlo. Si vMix se ejecuta en el mismo PC que las pantallas, conserva la dirección'],
+        ['Le mode portable charge le site par Internet à l’ouverture, même si l’application est absente ou fermée. Pour une régie sans Internet, choisissez', 'Portable mode loads the website over the Internet even when the app is closed or missing. To work offline, select', 'El modo portátil carga el sitio por Internet aunque la aplicación esté cerrada o no esté instalada. Para trabajar sin Internet, elige'],
+        ['et lancez OpenMultiview sur chaque PC avant vMix.', 'and start OpenMultiview on each PC before vMix.', 'e inicia OpenMultiview en cada PC antes de abrir vMix.'],
+        ['Chaque source HTML contient les réglages de son écran après', 'Each HTML source includes its screen settings after', 'Cada fuente HTML incluye los ajustes de su pantalla después de'],
+        ['. Gardez le lien entier. Sur le nouveau PC, ouvrez le preset et cliquez sur', '. Keep the whole link. On the new PC, open the preset and click', '. Conserva el enlace completo. En el nuevo PC, abre el preset y pulsa'],
+        ['pour modifier les réglages dans OpenMultiview.', 'to edit the settings in OpenMultiview.', 'para editar los ajustes en OpenMultiview.'],
+        ['Pour permettre la récupération depuis vMix, les écrans partagent leurs réglages compressés avec les autres pages du même profil et le compagnon local. Ces réglages ne sont pas transmis à l’hébergeur du site.', 'To enable import from vMix, displays share their compressed settings with other pages in the same profile and the local companion. These settings are not sent to the website host.', 'Para permitir la recuperación desde vMix, las pantallas comparten sus ajustes comprimidos con otras páginas del mismo perfil y con el servicio local. Estos ajustes no se envían al proveedor de alojamiento.'],
         ['GUIDE DE DÉMARRAGE', 'GETTING-STARTED GUIDE', 'GUÍA DE INICIO'],
         ['Votre premier', 'Your first', 'Tu primer'],
         ['multiview vMix.', 'vMix multiview.', 'multiview de vMix.'],
@@ -53,7 +60,7 @@
         ['et', 'and', 'y'],
         ['restent acceptés. Sur un hébergement purement statique, les URL complètes rappellent la configuration d’un écran ; le compagnon est nécessaire pour le contrôle en direct entre Chrome et vMix.', 'remain supported. On a purely static host, complete URLs recall a screen configuration; the companion is needed for live control between Chrome and vMix.', 'siguen siendo compatibles. En un alojamiento puramente estático, las URL completas recuperan la configuración de una pantalla; el servicio es necesario para el control en directo entre Chrome y vMix.'],
         ['Si un écran ne se connecte pas', 'If a screen does not connect', 'Si una pantalla no se conecta'],
-        ['Vérifiez que vMix et le compagnon sont ouverts.', 'Check that vMix and the companion are running.', 'Comprueba que vMix y el servicio estén en ejecución.'],
+        ['Vérifiez que vMix est ouvert et que le Web Controller est activé.', 'Check that vMix is open and the Web Controller is enabled.', 'Comprueba que vMix esté abierto y el Web Controller esté activado.'],
         ['Utilisez le même identifiant de PC dans la configuration et l’affichage.', 'Use the same PC identifier for configuration and display.', 'Usa el mismo identificador de PC en la configuración y la visualización.'],
         ['Vérifiez la source HTML au layer 10 et utilisez', 'Check the HTML source on layer 10 and use', 'Comprueba la fuente HTML en el layer 10 y usa'],
         ['après une mise à jour.', 'after an update.', 'después de una actualización.'],

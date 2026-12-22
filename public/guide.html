@@ -7,8 +7,8 @@
   <meta property="og:site_name" content="OpenMultiview"><meta property="og:title" content="Démarrer avec OpenMultiview"><meta property="og:type" content="article"><meta property="og:url" content="https://vincentberry.github.io/openmultiview/guide.html"><meta property="og:image" content="https://vincentberry.github.io/openmultiview/assets/social-card.jpg">
   <link rel="icon" href="favicon.ico"><link rel="stylesheet" href="css/site.css?v=20261014-source-labels">
 <script src="js/locales.js?v=20261014-source-labels" defer></script>
-    <script src="js/locales-studio.js?v=20261014-source-labels" defer></script>
-    <script src="js/locales-docs.js?v=20261014-source-labels" defer></script>
+    <script src="js/locales-studio.js?v=20261222-portable" defer></script>
+    <script src="js/locales-docs.js?v=20261222-portable" defer></script>
     <script src="js/i18n.js?v=20261014-source-labels" defer></script>
 </head><body>
   <a class="skip-link" href="#main">Aller au contenu</a>
@@ -39,9 +39,12 @@
     <h2>5. Retrouver les écrans au prochain live</h2>
     <p>Enregistrez le preset dans vMix pour conserver les inputs, leurs IDs et les positions vidéo. Dans OpenMultiview, mémorisez un modèle personnalisé et conservez les liens de <strong>Sauvegarde & URL</strong>.</p>
     <p>Les anciens paramètres <code>Inputs</code>, <code>Settings</code> et <code>MaskSettings</code> restent acceptés. Sur un hébergement purement statique, les URL complètes rappellent la configuration d’un écran ; le compagnon est nécessaire pour le contrôle en direct entre Chrome et vMix.</p>
-    <p>Pour les configurations volumineuses, les réglages sont placés après <code>#</code> dans le lien : le serveur reçoit une adresse courte, et le navigateur retrouve tous les réglages. Copiez le lien entier, y compris cette partie. Avec le compagnon actif, les sources HTML créées automatiquement utilisent un lien court lié au PC et à l’écran.</p>
+    <h3>Changer de PC vMix</h3>
+    <p>Dans <strong>Sauvegarde & URL</strong>, choisissez <strong>Portable · site en ligne</strong> puis <strong>Mettre à jour les URL vMix</strong>. Enregistrez le preset dans vMix avant de le transférer. Si vMix tourne sur le même PC que les écrans, gardez l’adresse <code>127.0.0.1</code>.</p>
+    <p>Le mode portable charge le site par Internet à l’ouverture, même si l’application est absente ou fermée. Pour une régie sans Internet, choisissez <strong>Local · hors ligne</strong> et lancez OpenMultiview sur chaque PC avant vMix.</p>
+    <p>Chaque source HTML contient les réglages de son écran après <code>#</code>. Gardez le lien entier. Sur le nouveau PC, ouvrez le preset et cliquez sur <strong>Récupérer depuis vMix</strong> pour modifier les réglages dans OpenMultiview.</p>
     <h2>Si un écran ne se connecte pas</h2>
-    <ul><li>Vérifiez que vMix et le compagnon sont ouverts.</li><li>Utilisez le même identifiant de PC dans la configuration et l’affichage.</li><li>Vérifiez la source HTML au layer 10 et utilisez <strong>Actualiser dans vMix</strong> après une mise à jour.</li><li>Si une page HTTPS ne joint pas l’API locale, utilisez les pages locales du compagnon. Les restrictions dépendent du navigateur intégré à vMix et de sa version.</li></ul>
+    <ul><li>Vérifiez que vMix est ouvert et que le Web Controller est activé.</li><li>Utilisez le même identifiant de PC dans la configuration et l’affichage.</li><li>Vérifiez la source HTML au layer 10 et utilisez <strong>Actualiser dans vMix</strong> après une mise à jour.</li><li>Si une page HTTPS ne joint pas l’API locale, utilisez les pages locales du compagnon. Les restrictions dépendent du navigateur intégré à vMix et de sa version.</li></ul>
     <p>Pour aller plus loin, consultez la <a href="https://github.com/vincentberry/openmultiview/blob/main/docs/multiview-configuration.md">documentation complète</a> ou <a href="https://github.com/vincentberry/openmultiview/issues">signalez un problème</a>. Retirez les informations privées de vos captures et URL avant de les publier.</p>
   </main>
   <footer class="site-footer shell"><a class="brand" href="home.html">OpenMultiview</a><p>Projet indépendant de vMix · Licence MIT.</p><nav aria-label="Liens de pied de page"><a href="privacy.html">Confidentialité</a><a href="https://github.com/vincentberry/openmultiview">GitHub ↗</a></nav></footer>

@@ -2,6 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const M = require('../public/js/multiview-model');
 const source = fs.readFileSync(require.resolve('../public/js/config.js'), 'utf8');
 const start = source.indexOf('    async function updateHTMLURLs()');
 const end = source.indexOf('    function syncExtras()', start);
@@ -50,4 +51,44 @@ test('HTML refresh waits during construction and allows retry after a navigation
     scope.command = command;
     await scope.updateHTMLURLs();
     assert.equal(calls.length, 2);
+});
+
+test('automatic navigation is self-contained even when the companion is connected, stops or restarts', async () => {
+    const {scope, calls, notices} = setup();
+    Object.assign(scope, {M, window: {}, location: {href: 'http://127.0.0.1:8090/config.html'}, bridge: true});
+    Object.assign(scope.state, {version: 1, pc: 'test', updated: 1, displayMode: 'portable', screens: [M.screen(['root'])]});
+    scope.state.screens[0].managed = {browser: 'html-1', root: 'root', sources: ['cam'], active: {root: [1,10]}, parts: []};
+    vm.runInContext(source.slice(source.indexOf('    function browserURL('), source.indexOf('    function links()')), scope);
+    await scope.updateHTMLURLs();
+    assert.deepEqual(notices, []);
+    assert.equal(calls.length, 2);
+    const first = calls[0].Value;
+    assert.match(first, /^https:\/\/vincentberry\.github\.io\/openmultiview\/viewer\.html\?Screen=1#ConfigZ=/);
+    assert.deepEqual(M.unpack(JSON.parse(M.urlParameters(first).get('Config'))), scope.state);
+    scope.bridge = false;
+    await scope.updateHTMLURLs();
+    assert.equal(calls.length, 2);
+    scope.state.displayMode = 'local';
+    await scope.updateHTMLURLs();
+    assert.ok(calls[2].Value.startsWith('http://127.0.0.1:8090/index.html?Screen=1#ConfigZ='));
+    scope.bridge = true;
+    await scope.updateHTMLURLs();
+    assert.equal(calls.length, 4);
+});
+
+test('one failed input does not prevent other screens from receiving their URLs', async () => {
+    const {scope, calls, notices} = setup();
+    scope.state.screens.push({managed: {browser: 'html-2'}});
+    const command = scope.command;
+    scope.command = (name, args) => {
+        if(args.Input === 'html-1') throw new Error('absent');
+        return command(name, args);
+    };
+    assert.equal(await scope.updateHTMLURLs(), false);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every(call => call.Input === 'html-2'));
+    assert.match(notices[0], /Écran 1/);
+    scope.command = command;
+    assert.equal(await scope.updateHTMLURLs(), true);
+    assert.equal(calls.length, 4);
 });

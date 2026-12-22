@@ -237,6 +237,8 @@
     }
     const nextUpdate = (previous, now = Date.now()) => Math.max(Number(previous || 0) + 1, now);
     const PUBLIC_ORIGINS = ['https://vincentberry.github.io'];
+    const PUBLIC_SITE = 'https://vincentberry.github.io/openmultiview/';
+    const LOCAL_SITE = 'http://127.0.0.1:8090/';
     function isLoopbackURL(value) {
         try {
             const url = new URL(value);
@@ -244,10 +246,20 @@
         } catch (_) { return false; }
     }
     function syncBases(pageURL) {
-        if(PUBLIC_ORIGINS.includes(new URL(pageURL).origin)) return ['http://127.0.0.1:8090/'];
+        if(PUBLIC_ORIGINS.includes(new URL(pageURL).origin)) return [LOCAL_SITE];
         const bases = [new URL('./', pageURL).href];
-        if(isLoopbackURL(pageURL) && new URL(pageURL).origin !== 'http://127.0.0.1:8090') bases.push('http://127.0.0.1:8090/');
+        if(isLoopbackURL(pageURL)) bases.push(LOCAL_SITE);
         return [...new Set(bases)];
+    }
+    // A localhost URL cannot run a fallback script when the server is absent.
+    // The portable entry point must be reachable before the companion starts.
+    function displayMode(href, config) {
+        return config.displayMode || (new URL(href).protocol === 'https:' ? 'portable' : 'local');
+    }
+    function displayPage(href, config) {
+        const online = new URL(href).protocol === 'https:';
+        if(displayMode(href, config) === 'portable') return new URL('viewer.html', online ? href : PUBLIC_SITE);
+        return new URL('index.html', online ? LOCAL_SITE : href);
     }
     const identity = {zoomX: 100, zoomY: 100, panX: 0, panY: 0};
     function compose(parent, local) {
@@ -385,6 +397,7 @@
     function validate(value) {
         if (!value || value.version !== 1 || !Array.isArray(value.screens) || value.screens.length < 1 || value.screens.length > MAX_SCREENS) throw new Error('Configuration invalide');
         if (typeof value.pc !== 'string' || !value.pc || value.pc.length > 80) throw new Error('Identifiant PC invalide');
+        if(value.displayMode !== undefined && !['local', 'portable'].includes(value.displayMode)) throw new Error('Mode d’affichage invalide');
         if (!/^[a-zA-Z0-9.:-]+$/.test(value.host) || !Number.isInteger(+value.port) || +value.port < 1 || +value.port > 65535) throw new Error('Adresse vMix invalide');
         if(value.textStyle !== undefined && !validTextStyle(value.textStyle)) throw new Error('Réglages du texte invalides. Choisissez une taille entre 8 et 100.');
         if(value.roleBadges !== undefined && typeof value.roleBadges !== 'boolean') throw new Error('Réglage des repères invalide.');
@@ -487,7 +500,7 @@
     // names for every layer, readily exceeding web-server request-line limits.
     const extraFields = ['zoomY', 'zoomX', 'panX', 'panY', 'color', 'enabled', 'fontSize', 'mask'];
     function pack(config) {
-        return {v: 1, p: config.pc, h: config.host, o: config.port, u: config.updated, s: config.screens.map(s => [
+        return {v: 1, p: config.pc, h: config.host, o: config.port, u: config.updated, ...(config.displayMode ? {d: config.displayMode} : {}), s: config.screens.map(s => [
             s.inputs, s.extras.map(e => extraFields.map(k => e[k] === undefined ? null : e[k])),
             s.tiles.map(t => [t.key, Object.fromEntries(Object.entries(t.value).filter(([k, v]) => k === 'vu' && s.hideOutputAudioByDefault === true || tileDefaultsFor(themeFor(s), config.textStyle, config.roleBadges)[k] !== v))]),
             s.layout.map(p => [p.source, p.layer, ...['zoomX', 'zoomY', 'panX', 'panY'].map(k => Math.round(p[k] * 100000) / 100000)]),
@@ -497,6 +510,7 @@
     function unpack(value) {
         if(value.v !== 1) return validate(value);
         return validate({version: 1, pc: value.p, host: value.h, port: value.o, updated: value.u,
+            ...(value.d !== undefined ? {displayMode: value.d} : {}),
             ...(value.x ? {textStyle: Object.fromEntries(textFields.map((key, i) => [key, value.x[i]]))} : {}),
             ...(value.b !== undefined ? {roleBadges: value.b} : {}),
             screens: value.s.map(s => ({inputs: s[0], extras: s[1].map(e => Object.fromEntries(extraFields.map((k, i) => [k, e[i]]).filter(p => p[1] !== null))),
@@ -553,9 +567,14 @@
         return JSON.parse(decodeURIComponent(escape(result)));
     }
     function browserRecallURL(href, config, index, language) {
-        const target = new URL('index.html', href);
+        const target = displayPage(href, config);
+        if(!config.screens[index]) throw new Error('Écran introuvable');
         target.search = 'Screen=' + (index + 1) + (['en', 'es'].includes(language) ? '&Lang=' + language : '');
-        const snapshot = {...config, screens: config.screens.map((s, n) => n === index ? s : screen())};
+        // BrowserNavigate is itself a GET. Keep one screen per input, retaining
+        // its original number, and never export an in-progress repair flag.
+        const selected = clone(config.screens[index]);
+        if(selected.managed) delete selected.managed.htmlPending;
+        const snapshot = {...config, screens: config.screens.map((s, n) => n === index ? selected : screen())};
         target.hash = 'ConfigZ=' + compressConfig(pack(snapshot));
         return target.href;
     }
@@ -568,9 +587,40 @@
         if(parameters.has('ConfigZ')) parameters.set('Config', JSON.stringify(decompressConfig(parameters.get('ConfigZ'))));
         return parameters;
     }
-    function safeURL(href) {
+    // The XML may omit the browser URL. A running viewer can also announce
+    // its original fragment via PC-scoped presence. Neither source may import
+    // an unrelated browser, nor the empty placeholders for its other screens.
+    function recoverScreens(inputs, reports, pc) {
+        const found = new Map();
+        function add(config, index, browser) {
+            const s = config.screens[index];
+            if(config.pc !== pc || !s?.managed?.browser || !s.managed.root) return;
+            if(browser && browser !== s.managed.browser) return;
+            const root = resolveSource(inputs, s.managed.root);
+            if(!isBrowser(resolveSource(inputs, s.managed.browser)) || !root?.layers?.some((l, n) =>
+                layerNumber(l.index, n) === HTML_LAYER && l.inputKey === s.managed.browser)) return;
+            if(!found.has(index)) found.set(index, config);
+        }
+        for(const input of inputs) {
+            if(!input.url || !isBrowser(input)) continue;
+            try {
+                const params = urlParameters(input.url);
+                if(params.has('Config')) add(unpack(JSON.parse(params.get('Config'))), Number(params.get('Screen') || 1) - 1, input.key);
+            } catch(_) { /* Not a valid OpenMultiview URL. */ }
+        }
+        for(const r of reports) {
+            if(!r.configZ || !r.enabled) continue;
+            try { add(unpack(decompressConfig(r.configZ)), r.screen - 1); }
+            catch(_) { /* A truncated report must not prevent other screens from loading. */ }
+        }
+        if(!found.size) return null;
+        const latest = [...found.values()].sort((a, b) => b.updated - a.updated)[0];
+        const screens = Array.from({length: Math.max(...found.keys()) + 1}, (_, i) => found.get(i)?.screens[i] || screen());
+        return validate({...latest, screens});
+    }
+    function safeURL(href, forceFragment = false) {
         const target = new URL(href);
-        if((target.pathname + target.search).length <= MAX_REQUEST_TARGET) return target.href;
+        if(!forceFragment && (target.pathname + target.search).length <= MAX_REQUEST_TARGET) return target.href;
         const parameters = urlParameters(target.href);
         const selected = Number(parameters.get('Screen'));
         const screen = Number.isInteger(selected) && selected >= 1 && selected <= MAX_SCREENS ? selected : 1;
@@ -581,19 +631,16 @@
         target.hash = [...parameters].map(([name, value]) => encodeURIComponent(name) + '=' + encodeURIComponent(value)).join('&');
         return target.href;
     }
-    function recallURL(href, config, index, {configPage = false, portable = true, linked = false, inputs = [], language} = {}) {
+    function recallURL(href, config, index, {configPage = false, portable = true, linked = false, inputs = [], language, forBrowser = false} = {}) {
         const s = config.screens[index];
         if(!s) throw new Error('Écran introuvable');
-        const target = new URL(configPage ? 'config.html' : 'index.html', href);
+        const target = forBrowser ? displayPage(href, config) : new URL(configPage ? 'config.html' : 'index.html', href);
         target.hash = '';
         const connection = [['IP', config.host], ['Port', config.port], ['PC', config.pc], ['Screen', String(index + 1)]];
         if(s.theme) connection.push(['Theme', s.theme]);
         if(['en','es'].includes(language)) connection.push(['Lang', language]);
         if(linked) {
-            // Only use this after saving to the PC bridge: BrowserNavigate is
-            // itself a GET command, so embedding a long fragment would still
-            // make the vMix API request too long. Portable backup links stay
-            // available separately in the configuration page.
+            // Legacy PC-only reference for callers that explicitly request it.
             target.search = connection.map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
             return target.href;
         }
@@ -640,10 +687,10 @@
         if(portable) parameters.push(['Config', JSON.stringify(pack(config))]);
         // encodeURIComponent preserves JSON spaces for clients using the old decoder.
         target.search = 'Inputs=' + sourceList + '&' + parameters.map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-        return safeURL(target.href);
+        return safeURL(target.href, forBrowser && target.protocol === 'https:');
     }
     const api = {clone, screen, validate, templates, templateFrames, positions, resizeSpacing, spacingFor, DEFAULT_SPACING, LEGACY_SPACING, pack, unpack, legacyPC, recallURL, browserRecallURL, safeURL, urlParameters, MAX_REQUEST_TARGET, layerNumber, MAX_SCREENS, HTML_LAYER, themes, themeFor, tileDefaultsFor, changeTheme, textStyleFor, applyTextStyle, tallyState, applyRoleBadges,
-        parseSourceReference, resolveSource, isBrowser, isGeneratedMultiview, collectLayers, role, audioRoute, audioLevels, nextUpdate, isLoopbackURL, syncBases, PUBLIC_ORIGINS,
+        parseSourceReference, resolveSource, isBrowser, isGeneratedMultiview, collectLayers, role, audioRoute, audioLevels, nextUpdate, isLoopbackURL, syncBases, displayMode, recoverScreens, PUBLIC_ORIGINS,
         MAX_MIXES, mixNumberFor, mixPalette, tallyMixesFor, tallyGraph, tallyFor, safeAreaDefaults, safeAreaFor, safeAreaGuides, validSafeArea,
         compose, localPosition, migrateTileSettings, layerKey, activeLayersFor, videoLayersFor, layoutFor, configurableLayers, readMediaTiming, mediaTiming};
     if (typeof module !== 'undefined') module.exports = api;

@@ -16,11 +16,13 @@ const oldExtras = [
 const oldMasks = [{key: 'source-' + first + '-layer-8', value: {enabled: false, tally: false, name: false, vu: false, timer: false, frame: false, borderWidth: 3, borderColor: '#b4b4b4', previewColor: '#0de416', programColor: '#ff0000'}}];
 const oldURL = 'http://127.0.0.1:5500/index.html?Inputs=key:' + first + ',key:' + second + '&Settings=' + encodeURIComponent(JSON.stringify(oldExtras)) + '&MaskSettings=' + encodeURIComponent(JSON.stringify(oldMasks));
 
-function viewer(href, {stored = {}, remote = null, studio = false} = {}) {
+function viewer(href, {stored = {}, remote = null, studio = false, fakeInputs} = {}) {
     const location = new URL(href);
     const attributes = new Map();
     const calls = [];
     const warnings = [];
+    const reports = [];
+    const intervals = new Map();
     const storage = new Map(Object.entries(stored).map(([pc, config]) => ['multiview.pc.' + pc, JSON.stringify(config)]));
     const jquery = selector => {
         const target = {length: 0};
@@ -35,18 +37,20 @@ function viewer(href, {stored = {}, remote = null, studio = false} = {}) {
     };
     const scope = vm.createContext({
         MultiviewModel: M, MultiviewBuilder: {}, URL, URLSearchParams,
+        BroadcastChannel: class { postMessage(report) { reports.push(M.clone(report)); } close() {} },
         console: {warn: (...args) => warnings.push(args)}, location,
         window: {location, addEventListener() {}}, document: {body: {classList: {contains: () => false}}},
         localStorage: {getItem: k => storage.get(k) || null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
         crypto: {randomUUID: () => 'url-test'}, Option: function() {}, $: jquery,
-        setInterval: () => 0, setTimeout: () => 0, clearTimeout() {},
+        setInterval: (fn, delay) => intervals.set(delay, fn), setTimeout: () => 0, clearTimeout() {},
         fetchWithTimeout: async url => {calls.push(url); return {ok: true, json: async () => remote};}
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/viewer.js'), 'utf8'), scope);
+    if(fakeInputs) scope.vMixRefresh = () => { scope.vMixInputs = M.clone(fakeInputs); };
     // The viewer's bridge is exercised without the unrelated API polling timer.
-    scope.fetchWithTimeout = async url => {calls.push(url); return {ok: true, json: async () => remote};};
+    scope.fetchWithTimeout = async url => {calls.push(url); return {ok: true, json: async () => typeof remote === 'function' ? remote() : remote};};
     if(studio) vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/config.js'), 'utf8'), scope);
-    return {scope, calls, warnings, storage, recalled: () => M.unpack(JSON.parse(M.urlParameters(attributes.get('#configureLink:href')).get('Config')))};
+    return {scope, calls, reports, warnings, storage, intervals, recalled: () => M.unpack(JSON.parse(M.urlParameters(attributes.get('#configureLink:href')).get('Config')))};
 }
 
 test('side tally palettes and safe areas load in fresh viewers from portable, compressed and legacy fallback links', () => {
@@ -321,7 +325,7 @@ test('an oversized existing legacy URL can be repaired without losing IDs, masks
     assert.equal(M.urlParameters('http://localhost/?PC=query#Screen').get('PC'), 'query');
 });
 
-test('browser navigation uses a short PC reference after bridge save and resolves screen 2 in a fresh browser profile', async () => {
+test('legacy short PC references still resolve screen 2 in a fresh browser profile', async () => {
     const config = largeConfiguration();
     const href = M.recallURL('http://localhost/', config, 1, {linked: true, language: 'en'});
     const url = new URL(href);
@@ -334,6 +338,28 @@ test('browser navigation uses a short PC reference after bridge save and resolve
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(M.pack(view.recalled()), M.pack(config));
     assert.deepEqual(M.clone(view.scope.vMixSettings.multiViewInputs), ['root-1']);
+});
+
+test('a short link with no PC backup identifies only a unique named browser attached at layer 10', () => {
+    const config = movedPreset();
+    const old = M.recallURL('http://localhost/', config, 1, {linked: true});
+    const fakeInputs = [{key: 'cam', title: 'Camera', number: 1, layers: []},
+        {key: 'browser', title: 'MV · Régie A · Écran 2 · Habillage', type: 'Browser', number: 2, layers: []},
+        {key: 'root', type: 'Colour', number: 3, layers: [{index: 9, inputKey: 'browser'}]}];
+    const load = () => {
+        const view = viewer(old, {studio: true, fakeInputs});
+        view.scope.vMixRefresh({});
+        return M.clone(view.scope.vMixSettings.multiViewInputs);
+    };
+    assert.deepEqual(load(), ['root']);
+    fakeInputs.push({...fakeInputs[2], key: 'another-root', number: 4});
+    assert.deepEqual(load(), []);
+    fakeInputs.pop();
+    fakeInputs[2].layers[0].index = 8;
+    assert.deepEqual(load(), []);
+    fakeInputs[2].layers[0].index = 9;
+    fakeInputs[1].title = 'MV · Autre PC · Écran 2 · Habillage';
+    assert.deepEqual(load(), []);
 });
 
 test('shared text defaults and later individual overrides restore from portable URLs and the PC bridge', async () => {
@@ -392,4 +418,91 @@ test('compressed browser URLs keep a realistic 16-source navigation request with
     assert.ok(new URLSearchParams({Function: 'BrowserNavigate', Input: second, Value: href}).toString().length < 7000);
     assert.deepEqual(M.unpack(JSON.parse(M.urlParameters(href).get('Config'))), M.unpack(M.pack(config)));
     assert.throws(() => M.urlParameters('http://localhost/#ConfigZ=BAD!'), /invalide/);
+});
+
+function movedPreset() {
+    return {version: 1, pc: 'Régie A', updated: 100, host: '127.0.0.1', port: '8767', displayMode: 'portable',
+        roleBadges: false, screens: [1, 2].map(n => ({
+            ...M.screen(['root-' + n]), theme: n === 1 ? 'classic' : 'tally-sides', extras: oldExtras,
+            tiles: [{key: 'source-root-' + n + '-layer-0', value: {timer: true}}],
+            managed: {root: 'root-' + n, browser: 'browser-' + n, parts: [], sources: ['cam-' + n], active: {['root-' + n]: [1, 10]}}
+        }))};
+}
+
+test('vMix URLs start on the selected host, keep private data in the fragment and omit repair state', () => {
+    const config = movedPreset();
+    config.screens[1].managed.htmlPending = true;
+    const local = 'http://127.0.0.1:8090/config.html?old=1#unused';
+    const hosted = 'https://example.com/team/config.html';
+    for(const [base, mode, target] of [
+        [local, 'portable', 'https://vincentberry.github.io/openmultiview/viewer.html'],
+        [hosted, 'portable', 'https://example.com/team/viewer.html'],
+        [local, 'local', 'http://127.0.0.1:8090/index.html'],
+        [hosted, 'local', 'http://127.0.0.1:8090/index.html'],
+        ['http://localhost:8370/config.html', 'local', 'http://localhost:8370/index.html']
+    ]) {
+        config.displayMode = mode;
+        const href = M.browserRecallURL(base, config, 1, 'en');
+        assert.ok(href.startsWith(target + '?Screen=2&Lang=en#ConfigZ='));
+        const recovered = M.unpack(JSON.parse(M.urlParameters(href).get('Config')));
+        assert.equal(recovered.displayMode, mode);
+        assert.equal(recovered.screens[1].managed.htmlPending, undefined);
+        assert.equal(recovered.screens[1].managed.browser, 'browser-2');
+        assert.equal(recovered.port, '8767');
+        assert.equal(config.screens[1].managed.htmlPending, true);
+        assert.deepEqual(recovered.screens[0], M.screen());
+        const full = M.recallURL(base, config, 1, {forBrowser: true});
+        assert.ok(full.startsWith(target + '?'));
+        if(mode === 'portable') assert.equal(new URL(full).search, '?Screen=2');
+        assert.deepEqual(M.unpack(JSON.parse(M.urlParameters(full).get('Config'))), M.unpack(M.pack(config)));
+    }
+    assert.equal(M.displayMode(local, {}), 'local');
+    assert.equal(M.displayMode(hosted, {}), 'portable');
+    assert.throws(() => M.validate({...config, displayMode: 'https://unknown.example'}), /Mode d’affichage/);
+});
+
+test('a transferred display starts from its URL despite newer local data, then follows matching live edits only', async () => {
+    const config = movedPreset();
+    for(const href of [M.browserRecallURL('http://localhost/', config, 1), M.recallURL('http://localhost/', config, 1)]) {
+        let remote = {...M.clone(config), updated: 300, host: '198.51.100.5'};
+        remote.screens[1].theme = 'classic';
+        const stored = {...remote, updated: 400, screens: [M.screen(['wrong'])]};
+        const view = viewer(href, {studio: true, stored: {[config.pc]: stored}, remote: () => remote});
+        const tick = async () => { view.intervals.get(1000)(); await new Promise(resolve => setImmediate(resolve)); };
+        await new Promise(resolve => setImmediate(resolve));
+        await tick();
+        assert.equal(view.scope.vMixSettings.theme, 'tally-sides');
+        assert.equal(view.scope.vMixSettings.IP, config.host);
+        assert.deepEqual(JSON.parse(view.storage.get('multiview.pc.' + config.pc)), stored);
+        remote = {...M.clone(config), updated: 500};
+        remote.screens[1].managed.browser = 'other-preset';
+        remote.screens[1].theme = 'classic';
+        await tick();
+        assert.equal(view.scope.vMixSettings.theme, 'tally-sides');
+        remote = {...M.clone(config), updated: 501};
+        remote.screens[1].theme = 'openmultiview';
+        await tick();
+        assert.equal(view.scope.vMixSettings.theme, 'openmultiview');
+        assert.equal(view.recalled().updated, 501);
+    }
+});
+
+test('recovery combines only connected layer 10 sources from the preset, even without browser URLs in XML', () => {
+    const config = movedPreset();
+    const inputs = config.screens.flatMap(({managed: m}) => [
+        {key: m.root, type: 'Colour', layers: [{index: 9, inputKey: m.browser}]}, {key: m.browser, type: 'Browser'}]);
+    const urls = config.screens.map((s, i) => M.browserRecallURL('http://localhost/', config, i));
+    const reports = urls.map(url => viewer(url, {studio: true}).reports[0]);
+    const manual = viewer(M.recallURL('http://localhost/', config, 1, {forBrowser: true}), {studio: true});
+    assert.deepEqual(manual.reports[0].configZ, reports[1].configZ);
+    assert.equal(JSON.parse(manual.storage.get('multiview.pc.' + config.pc + '.presence.url-test')).configZ, undefined);
+    assert.deepEqual(M.recoverScreens(inputs, reports, config.pc), M.unpack(M.pack(config)));
+    assert.equal(M.recoverScreens(inputs, reports, 'other'), null);
+    assert.equal(M.recoverScreens(inputs, [{...reports[0], configZ: 'bad!'}, {...reports[1], enabled: false}], config.pc), null);
+    inputs[1].url = urls[1];
+    assert.equal(M.recoverScreens(inputs, [], config.pc), null);
+    inputs[1].url = urls[0];
+    assert.deepEqual(M.recoverScreens(inputs, [reports[1]], config.pc), M.unpack(M.pack(config)));
+    inputs[0].layers[0].index = 8;
+    assert.deepEqual(M.recoverScreens(inputs, reports, config.pc).screens[0], M.screen());
 });
