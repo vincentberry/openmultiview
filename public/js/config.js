@@ -5,7 +5,7 @@
     const B = MultiviewBuilder;
     const control = document.body.classList.contains('config-page');
     const offlineDesktop = document.body.dataset?.desktop === 'true';
-    const query = M.urlParameters(location.href);
+    const query = sourceParameters;
     let screenIndex = Math.min(M.MAX_SCREENS - 1, Math.max(0, Math.floor(Number(query.get('Screen')) || 1) - 1));
     let applying = false;
     let receiving = false;
@@ -16,7 +16,9 @@
     let state;
     let channel;
     let bridge = false;
+    let bridgeInitialized = false;
     let displayBridgeLoaded = false;
+    let initialBridgeRevision = 0;
     let bridgeBusy = false;
     let bridgeWriteTimer;
     let htmlURLTimer;
@@ -59,6 +61,14 @@
     let fromURL;
     try { if(query.get('Config')) fromURL = M.unpack(JSON.parse(query.get('Config'))); }
     catch (_) { /* Legacy parameters remain available. */ }
+    // Keep only this screen for recovery, including when a full backup URL
+    // was pasted into vMix instead of the automatically generated link.
+    let recoverySnapshot;
+    if(!control && fromURL?.screens[screenIndex]?.managed?.browser) {
+        const href = M.browserRecallURL(location.href, fromURL, screenIndex);
+        const compressed = new URLSearchParams(new URL(href).hash.slice(1)).get('ConfigZ');
+        if(compressed.length <= 7000) recoverySnapshot = compressed;
+    }
     const hasLegacy = ['Input', 'Inputs', 'Input2', 'Settings', 'MaskSettings'].some(name => query.has(name));
     vMixSettings.theme = M.themes.some(t => t.id === query.get('Theme')) ? query.get('Theme') : hasLegacy ? 'classic' : 'openmultiview';
     for(const [parameter, field] of [['TallyMixes', 'tallyMixes'], ['SafeArea', 'safeArea']]) {
@@ -72,12 +82,13 @@
     const legacyOnly = hasLegacy && !fromURL && !query.get('PC');
     const legacyStandalone = legacyOnly && !control;
     vMixSettings.hideOutputAudioByDefault = legacyOnly;
-    const pc = query.get('PC') || (legacyOnly ? M.legacyPC(query) : 'regie');
+    const lastPC = control && !hasLegacy && read('multiview.lastPC');
+    const pc = fromURL?.pc || query.get('PC') || (legacyOnly ? M.legacyPC(query) : typeof lastPC === 'string' && lastPC || 'regie');
     let stored;
     try { const raw = read(key(pc)); if(raw) stored = M.validate(raw); } catch (_) {}
     const initialScreen = snapshotScreen();
     state = fromURL || stored || {version: 1, pc, host: vMixSettings.IP, port: vMixSettings.port, updated: 0, screens: [initialScreen]};
-    if (fromURL && stored && stored.pc === fromURL.pc && stored.updated > fromURL.updated) state = stored;
+    if (control && fromURL && stored && stored.pc === fromURL.pc && stored.updated > fromURL.updated) state = stored;
     // Explicit old URLs still recall their original settings.
     if (!fromURL && hasLegacy && (legacyOnly || !stored || screenIndex >= stored.screens.length)) {
         state = {version: 1, pc, host: vMixSettings.IP, port: vMixSettings.port, updated: 0,
@@ -85,30 +96,25 @@
     }
     if(control && screenIndex >= state.screens.length) screenIndex = 0;
 
-    function url(index, config = false) {
-        return M.recallURL(location.href, state, index, {configPage: config, inputs: vMixInputs, language: window.OpenMultiviewI18n?.language()});
+    function url(index, config = false, forBrowser = false) {
+        return M.recallURL(location.href, state, index, {configPage: config, forBrowser, inputs: vMixInputs, language: window.OpenMultiviewI18n?.language()});
     }
-    async function browserURL(index) {
-        if(!bridge) return M.browserRecallURL(location.href, state, index, window.OpenMultiviewI18n?.language());
-        // Save before navigating CEF. A short PC/screen link also keeps the
-        // BrowserNavigate API command below vMix's request-size limit.
-        clearTimeout(bridgeWriteTimer);
-        const response = await fetchWithTimeout(bridgeURL(), {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(state)});
-        if(!response.ok) throw new Error('La configuration locale n’a pas pu être enregistrée avant le chargement de la source HTML.');
-        return M.recallURL(location.href, state, index, {linked: true, language: window.OpenMultiviewI18n?.language()});
+    function browserURL(index) {
+        return M.browserRecallURL(location.href, state, index, window.OpenMultiviewI18n?.language());
     }
     function links() {
         const expanded = new Set($('#screenLinks details[open]').map(function() { return this.dataset.screen; }).get());
         const box = $('#screenLinks').empty();
-        state.screens.forEach((s, i) => {
+        if(control) state.screens.forEach((s, i) => {
+            const backup = url(i, false, true);
             const row = $('<div class="recall-row">');
             const heading = $('<div class="recall-heading">').append($('<strong>').text('Écran ' + (i + 1))).appendTo(row);
             const actions = $('<div class="recall-actions">').appendTo(heading);
             $('<a class="button-link" target="_blank" rel="noopener">').attr('href', url(i)).text('Ouvrir écran ' + (i + 1)).appendTo(actions);
             const details = $('<details>').attr('data-screen', i).prop('open', expanded.has(String(i))).append($('<summary>').text('Voir l’URL complète')).appendTo(row);
-            $('<textarea readonly rows="3">').attr('aria-label', 'URL de rappel écran ' + (i + 1)).val(url(i)).appendTo(details);
+            $('<textarea readonly rows="3">').attr('aria-label', 'URL de rappel écran ' + (i + 1)).val(backup).appendTo(details);
             $('<button type="button">Copier l’URL</button>').on('click', async () => {
-                try { await navigator.clipboard.writeText(url(i)); notice('URL copiée.'); }
+                try { await navigator.clipboard.writeText(backup); notice('URL copiée.'); }
                 catch (_) { details.prop('open', true); row.find('textarea')[0].select(); document.execCommand('copy'); }
             }).appendTo(actions);
             row.appendTo(box);
@@ -122,22 +128,26 @@
         if(control) history.replaceState(null, '', url(currentIndex, true));
     }
     window.addEventListener('openmultiview-language', links);
-    function publish() {
+    function publish(navigate = true) {
         if(receiving || building || !control) return;
         const next = snapshotScreen();
         const changed = JSON.stringify(next) !== JSON.stringify(state.screens[screenIndex]);
         state.screens[screenIndex] = next;
         if(changed || !state.updated) {
             state.updated = M.nextUpdate(state.updated);
-            persist();
+            persist(navigate);
         }
         links();
     }
-    function persist() {
-        try { localStorage.setItem(key(state.pc), JSON.stringify(state)); }
+    function persist(navigate = true) {
+        if(navigate) state.displayMode ||= M.displayMode(location.href, state);
+        try {
+            localStorage.setItem(key(state.pc), JSON.stringify(state));
+            if(control && !legacyOnly) localStorage.setItem('multiview.lastPC', JSON.stringify(state.pc));
+        }
         catch (_) { notice('Stockage local indisponible : conservez les URL de rappel.'); }
         if(channel) channel.postMessage(state);
-        if(control) {
+        if(control && navigate) {
             clearTimeout(htmlURLTimer);
             htmlURLTimer = setTimeout(updateHTMLURLs, 1000);
         }
@@ -155,24 +165,30 @@
     async function updateHTMLURLs() {
         if(building || applying || htmlURLBusy) {
             htmlURLTimer = setTimeout(updateHTMLURLs, 1000);
-            return;
+            return false;
         }
         htmlURLBusy = true;
         try {
+            const failures = [];
             for(let index = 0; index < state.screens.length; index++) {
                 const screen = state.screens[index];
                 if(!screen.managed?.browser || screen.managed.htmlPending) continue;
-                const signature = JSON.stringify([state.host, state.port, screen, state.textStyle, state.roleBadges, bridge]);
+                const signature = JSON.stringify([state.pc, state.host, state.port, state.displayMode, index, screen, state.textStyle, state.roleBadges]);
                 if(htmlURLs.get(screen.managed.browser) === signature) continue;
                 const browser = screen.managed.browser;
-                await command('BrowserNavigate', {Input: browser, Value: await browserURL(index)});
-                await command('BrowserReload', {Input: browser});
-                htmlURLs.set(browser, signature);
+                try {
+                    await command('BrowserNavigate', {Input: browser, Value: await browserURL(index)});
+                    await command('BrowserReload', {Input: browser});
+                    htmlURLs.set(browser, signature);
+                } catch(error) { failures.push('Écran ' + (index + 1) + ' · ' + error.message); }
             }
+            if(failures.length) throw new Error(failures.join(' '));
+            return true;
         } catch(error) {
             notice('Mise à jour de la source HTML impossible : ' + error.message);
             clearTimeout(htmlURLTimer);
             htmlURLTimer = setTimeout(updateHTMLURLs, 30000);
+            return false;
         }
         finally { htmlURLBusy = false; }
     }
@@ -194,7 +210,7 @@
             vMixSettings.multiViewInputs = [];
             extras.forEach(e => e.enabled = false);
             refresh();
-            $('.warning').text('Écran ' + (screenIndex + 1) + ' désactivé depuis la configuration').show();
+            $('.warning').text('Écran ' + (screenIndex + 1) + ' désactivé depuis la configuration').css('display', 'flex');
             receiving = false;
             return;
         }
@@ -229,6 +245,7 @@
         $('#vmixHost').val(state.host);
         $('#vmixPort').val(state.port);
         $('#screenCount').val(state.screens.length);
+        $('#displayMode').val(M.displayMode(location.href, state));
         $('#activeScreen').empty();
         state.screens.forEach((s, i) => $('#activeScreen').append(new Option('Écran ' + (i + 1), i, false, i === screenIndex)));
         links();
@@ -240,6 +257,19 @@
             const incoming = M.validate(value);
             if(control && building) return;
             if(incoming.pc !== state.pc || !authoritative && incoming.updated <= state.updated) return;
+            if(!control && fromURL) {
+                // Another PC can have a newer clock and an unrelated preset named
+                // "regie". Its first response is a baseline, never a live edit.
+                if(authoritative) {
+                    initialBridgeRevision = incoming.updated || 0;
+                    return;
+                }
+                const expected = fromURL.screens[screenIndex];
+                const next = incoming.screens[screenIndex];
+                if(!expected || !next || incoming.updated <= initialBridgeRevision) return;
+                if(expected.managed ? next.managed?.browser !== expected.managed.browser || next.managed?.root !== expected.managed.root :
+                    JSON.stringify(next.inputs) !== JSON.stringify(expected.inputs)) return;
+            }
             if(authoritative && JSON.stringify(incoming) === JSON.stringify(state)) return;
             state = incoming;
             try { localStorage.setItem(key(state.pc), JSON.stringify(state)); } catch (_) {}
@@ -275,14 +305,15 @@
     }
     function heartbeat(closed = false) {
         if(control || legacyStandalone) return;
-        const report = {type: 'multiview-presence', pc: state.pc, session, screen: screenIndex + 1, configUpdated: state.updated,
+        const report = {type: 'multiview-presence', pc: state.pc, session, screen: screenIndex + 1, configUpdated: state.updated || 0,
             vmixConnected: Date.now() - vMixSettings.lastApiSuccess < 3500, hasLayers: multiViewOverlays.length > 0, enabled: screenIndex < state.screens.length, time: Date.now(), closed};
-        if(channel) channel.postMessage(report);
+        const snapshot = !closed && recoverySnapshot ? {...report, configZ: recoverySnapshot} : report;
+        if(channel) channel.postMessage(snapshot);
         const storageKey = key(state.pc) + '.presence.' + session;
         try { if(closed) localStorage.removeItem(storageKey); else localStorage.setItem(storageKey, JSON.stringify(report)); } catch (_) {}
         if(bridge) {
             if(closed && navigator.sendBeacon) navigator.sendBeacon(presenceURL(), new Blob([JSON.stringify(report)], {type: 'application/json'}));
-            else fetchWithTimeout(presenceURL(), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(report)}).catch(() => {});
+            else fetchWithTimeout(presenceURL(), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(M.isLoopbackURL(bridgeBase) ? snapshot : report)}).catch(() => {});
         }
     }
     async function pollPresence() {
@@ -303,11 +334,12 @@
     async function pollBridge() {
         if(bridgeBusy || legacyStandalone) return;
         bridgeBusy = true;
+        const requestedPC = state.pc;
         try {
             let found;
             for(const base of bridge ? [bridgeBase] : bridgeBases) {
                 try {
-                    const response = await fetchWithTimeout(new URL('control-api?PC=' + encodeURIComponent(state.pc), base).href, {cache: 'no-store'}, 1500);
+                    const response = await fetchWithTimeout(new URL('control-api?PC=' + encodeURIComponent(requestedPC), base).href, {cache: 'no-store'}, 1500);
                     if(!response.ok) continue;
                     const remote = await response.json();
                     if(remote !== null) M.validate(remote);
@@ -315,6 +347,7 @@
                     break;
                 } catch (_) { /* Try the local bridge after a static server. */ }
             }
+            if(state.pc !== requestedPC) return;
             if(!found) {
                 if(control) {
                     const permission = typeof localNetwork === 'undefined' || !localNetwork ? 'unknown' : localNetwork.state(bridgeURL());
@@ -322,10 +355,12 @@
                     $('.local-badge').text(blocked ? 'Compagnon : autorisation locale nécessaire' : bridge ? 'Synchronisation interrompue' : 'Compagnon non détecté').removeClass('is-connected').addClass('is-warning');
                     $('#syncHelp').text(blocked ? 'Le navigateur bloque l’accès à votre ordinateur. Vérifiez les paramètres du site ou utilisez la configuration locale du compagnon.' : 'Ouvrez OpenMultiview-Offline.exe sur le PC vMix pour utiliser l’application hors ligne et synchroniser les navigateurs vMix. L’application utilise le port local 8090 ; vMix utilise son propre port API, généralement 8088.');
                 }
+                bridge = false;
                 return;
             }
             const remote = found.remote;
-            const firstConnection = !bridge;
+            const firstConnection = !bridgeInitialized;
+            bridgeInitialized = true;
             bridgeBase = found.base;
             bridge = true;
             if(remote && firstConnection && control && legacyOnly) {
@@ -337,20 +372,22 @@
                 loadScreen();
             } else if(remote) {
                 receive(remote, !control && !displayBridgeLoaded);
-                if(!control) displayBridgeLoaded = true;
             }
-            if(control && (!remote || remote.updated < state.updated) && !firstConnection) persist();
+            if(!control) displayBridgeLoaded = true;
+            if(control && (!remote || remote.updated < state.updated) && !firstConnection) persist(false);
             if(control) {
                 $('.local-badge').text(offlineDesktop ? 'Application hors ligne · synchronisation active' : 'Synchronisation locale active').removeClass('is-warning').addClass('is-connected');
-                $('#syncHelp').text(offlineDesktop ? 'Toutes les pages sont embarquées dans cette application. Les inputs HTML vMix utilisent son serveur local. Aucun accès Internet n’est nécessaire.' : 'Chrome et les navigateurs vMix se synchronisent via ' + bridgeBase + '. Les réglages sont conservés sur ce PC.');
-                if(firstConnection) { htmlRepairAttempts.clear(); persist(); }
+                $('#syncHelp').text(offlineDesktop ? 'La configuration fonctionne hors ligne. Dans « Sauvegarde & URL », choisissez le mode portable pour ouvrir le preset sur un autre PC sans l’application.' : 'Chrome et les navigateurs vMix se synchronisent via ' + bridgeBase + '. Les réglages sont conservés sur ce PC.');
+                // Opening a different PC's configuration must not rewrite a
+                // preset already on air. Only user edits trigger navigation.
+                if(firstConnection) { htmlRepairAttempts.clear(); persist(false); }
             }
             if(firstConnection) pollPresence();
         } catch (_) { /* Static hosting keeps same-profile synchronization. */ }
         finally { bridgeBusy = false; }
     }
     pollBridge();
-    setInterval(() => { if(bridge || Date.now() >= nextBridgeProbe) { nextBridgeProbe = Date.now() + 30000; pollBridge(); } }, 1000);
+    setInterval(() => { if(bridge || Date.now() >= nextBridgeProbe) { nextBridgeProbe = Date.now() + 5000; pollBridge(); } }, 1000);
     window.addEventListener('storage', event => {
         if(event.key && event.key.startsWith(key(state.pc) + '.presence.')) {
             if(event.newValue) { try { receiveReport(JSON.parse(event.newValue)); } catch (_) {} }
@@ -363,7 +400,7 @@
     });
 
     const oldRefresh = refresh;
-    refresh = function() { oldRefresh(); if(control) { publish(); renderLayerFields(); drawPreview(); renderScreenControls(); if(building) $('.config-page input, .config-page select, .config-page button').prop('disabled', true); } else links(); };
+    refresh = function() { oldRefresh(); if(control) { publish(!readingInputs); renderLayerFields(); drawPreview(); renderScreenControls(); if(building) $('.config-page input, .config-page select, .config-page button').prop('disabled', true); } else links(); };
     const oldPanel = renderSelectedInputPanel;
     renderSelectedInputPanel = function() {
         const wanted = vMixSettings.selectedInputKey;
@@ -378,6 +415,35 @@
 
     if(!control) {
         $('.hideContainer').html('<a id="configureLink" class="settingsHandle" target="_blank" rel="noopener">Configuration ↗</a>');
+        if(!fromURL && !hasLegacy && query.has('PC') && query.has('Screen')) {
+            // Old short links carry no IDs. On a PC with no saved layout, the
+            // named browser and its layer 10 parent still identify the videos.
+            const readVmix = vMixRefresh;
+            const title = 'MV · ' + pc + ' · Écran ' + (screenIndex + 1) + ' · Habillage';
+            vMixRefresh = function(data) {
+                readVmix(data);
+                const current = state.screens[screenIndex];
+                if(current?.managed || !current && state.screens.some(s => s.managed) ||
+                    current?.inputs.some(ref => ref !== 0 && M.resolveSource(vMixInputs, ref))) return;
+                const browsers = vMixInputs.filter(i => i.title === title && M.isBrowser(i));
+                if(browsers.length !== 1) return;
+                const parents = vMixInputs.filter(i => i.layers?.some((l, n) => M.layerNumber(l.index, n) === M.HTML_LAYER && l.inputKey === browsers[0].key));
+                if(parents.length !== 1) return;
+                while(state.screens.length <= screenIndex) state.screens.push(M.screen());
+                state.screens[screenIndex] = M.screen([parents[0].key]);
+                loadScreen();
+            };
+        }
+        window.addEventListener('openmultiview-connection', () => {
+            if(vmixConnection.state !== 'permission') return;
+            const button = $('<button type="button" class="viewer-connect">Connecter à vMix</button>').on('click', async () => {
+                if(localNetwork) localNetwork.request();
+                await pollVmix(true);
+                await pollBridge();
+            });
+            $('.warning').append(button);
+        });
+        window.addEventListener('openmultiview-network', () => { vmixConnection.nextAttempt = 0; });
         connect();
         loadScreen();
         heartbeat();
@@ -418,7 +484,14 @@
         <label class="field">Identifiant de ce PC<input id="pcName" maxlength="80"><small>Un nom pour retrouver cette configuration.</small></label><label class="field">Adresse vMix<input id="vmixHost" placeholder="127.0.0.1"><small>127.0.0.1 si vMix fonctionne sur ce PC.</small></label>
         <label class="field">Port API<input id="vmixPort" type="number" min="1" max="65535"></label><label class="field">Nombre d’écrans<input id="screenCount" type="number" min="1" max="${M.MAX_SCREENS}" step="1"><small>Ouvrez une page web par écran.</small></label></div><button id="saveConnection" type="button" class="primary-button">Enregistrer la connexion</button>
         <details class="help-details"><summary>Démarrage et synchronisation</summary><p id="syncHelp">Lancez le compagnon OpenMultiview sur le PC vMix pour synchroniser les pages web. Sans compagnon, conservez les URL de rappel et utilisez le même profil navigateur.</p></details></section></section>
-        <section class="studio-view" id="view-recall" role="tabpanel" aria-labelledby="tab-recall" hidden><section class="studio-card"><div class="section-intro"><h2>Modèles personnalisés</h2><p>Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans ce navigateur, pour ce PC.</p></div><div class="preset-actions"><label class="field">Nom du modèle<input id="presetName" placeholder="Ex. Régie conférence" aria-label="Nom du modèle"></label><button id="savePreset" type="button" class="primary-button">Mémoriser les écrans</button></div><div class="preset-actions preset-recall"><label class="field">Modèles enregistrés<select id="savedPresets" aria-label="Modèles enregistrés"></select></label><button id="recallPreset" type="button">Rappeler</button><button id="deletePreset" type="button" class="danger-button">Supprimer</button></div></section>
+        <section class="studio-view" id="view-recall" role="tabpanel" aria-labelledby="tab-recall" hidden>
+        <section class="studio-card transfer-card">
+            <div class="section-intro"><h2>Changer de PC vMix</h2><p>Chaque URL contient les réglages de son écran. Après la mise à jour des URL, enregistrez le preset dans vMix.</p></div>
+            <label class="field">Ouverture du preset<select id="displayMode"><option value="portable">Portable · site en ligne</option><option value="local">Local · hors ligne</option></select></label>
+            <p>En mode portable, Internet est nécessaire à l’ouverture, même si OpenMultiview est installé. En mode local, lancez OpenMultiview avant vMix.</p>
+            <div class="transfer-actions"><button type="button" class="primary-button" id="applyDisplayMode">Mettre à jour les URL vMix</button><button type="button" id="recoverScreens">Récupérer depuis vMix</button></div>
+        </section>
+        <section class="studio-card"><div class="section-intro"><h2>Modèles personnalisés</h2><p>Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans ce navigateur, pour ce PC.</p></div><div class="preset-actions"><label class="field">Nom du modèle<input id="presetName" placeholder="Ex. Régie conférence" aria-label="Nom du modèle"></label><button id="savePreset" type="button" class="primary-button">Mémoriser les écrans</button></div><div class="preset-actions preset-recall"><label class="field">Modèles enregistrés<select id="savedPresets" aria-label="Modèles enregistrés"></select></label><button id="recallPreset" type="button">Rappeler</button><button id="deletePreset" type="button" class="danger-button">Supprimer</button></div></section>
         <section class="studio-card"><div class="section-intro"><h2>Positions personnalisées</h2><p>Après un ajustement dans vMix, mémorisez les positions de l’écran sélectionné.</p></div><div class="position-actions"><button id="captureLayout" type="button">Mémoriser les positions vMix actuelles</button><button id="applyLayout" type="button">Appliquer les positions mémorisées dans vMix</button></div></section>
         <section class="studio-card"><div class="section-intro"><h2>URL de rappel</h2><p>Copiez chaque URL dans sa source HTML vMix, placée au layer 10 de l’entrée principale de cet écran. Enregistrez aussi le preset vMix pour conserver les vidéos et leurs IDs.</p></div><div id="screenLinks"></div></section></section>
         </main><aside class="workspace-aside"><section class="studio-card preview-card"><div><h2 id="previewHeading">Plan des layers</h2><p>Cliquez une vignette pour la configurer.</p></div><div id="layoutPreview"></div></section><section class="studio-card"><h2>Pages multiview</h2><p id="htmlLayerInfo" class="source-help"></p><div id="displayConnections" class="display-connections"></div></section></aside></div>
@@ -428,7 +501,7 @@
     if(offlineDesktop) {
         $('.app-brand').attr('href', 'config.html');
         $('#localConfigurationLink').prop('hidden', true);
-        $('#view-recall .section-intro p').first().text('Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans cette application, sur ce PC.');
+        $('#view-recall .studio-card:not(.transfer-card) .section-intro p').first().text('Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans cette application, sur ce PC.');
     }
     let connectionSignature;
     function renderConnectionStatus() {
@@ -864,7 +937,7 @@
     }
     async function command(functionName, parameters) {
         const query = new URLSearchParams({Function: functionName, ...parameters});
-        if(functionName === 'BrowserNavigate' && query.toString().length > 7000) throw new Error('URL trop longue pour vMix. Lancez scripts/start-openmultiview.cmd sur le PC vMix pour utiliser une URL courte et conserver les réglages.');
+        if(functionName === 'BrowserNavigate' && query.toString().length > 7000) throw new Error('URL trop longue pour la commande vMix. Copiez le lien complet depuis « Sauvegarde & URL » dans les propriétés de la source HTML.');
         let response;
         try { response = await fetchWithTimeout('http://' + state.host + ':' + state.port + '/api/?' + query); }
         catch(error) {
@@ -1086,6 +1159,9 @@
         return screens.slice(0, count);
     }
     $('#screenCount').on('change', function() {
+        // Saving the connection resizes the screens too. Do not reload the old
+        // PC over unsaved edits when the operator tabs out of the count field.
+        if($('#pcName').val() !== state.pc || $('#vmixHost').val() !== state.host || $('#vmixPort').val() !== String(state.port)) return;
         try {
             publish();
             state.screens = resizedScreens(Number(this.value));
@@ -1105,6 +1181,68 @@
         } catch(error) { notice(error.message); return false; }
     }
     $('#saveConnection').on('click', saveConnection);
+    $('#applyDisplayMode').on('click', async function() {
+        if(building || applying || htmlURLBusy) return;
+        const mode = $('#displayMode').val();
+        if(!['local', 'portable'].includes(mode)) return;
+        state.displayMode = mode;
+        state.updated = M.nextUpdate(state.updated);
+        persist(false);
+        links();
+        clearTimeout(htmlURLTimer);
+        htmlURLs.clear();
+        if(!state.screens.some(s => s.managed?.browser && !s.managed.htmlPending)) {
+            notice('Mode enregistré. Appliquez une disposition ou copiez les URL de rappel dans vos sources HTML.');
+            return;
+        }
+        $(this).prop('disabled', true);
+        try {
+            if(await updateHTMLURLs()) notice('URL mises à jour. Enregistrez maintenant le preset dans vMix.');
+        } finally { $(this).prop('disabled', false); }
+    });
+    $('#recoverScreens').on('click', async function() {
+        if(building || applying || htmlURLBusy) return;
+        $(this).prop('disabled', true);
+        try {
+            const inputs = await readLiveInputs();
+            const names = new Set(inputs.filter(M.isBrowser).map(i => /^MV · (.+) · Écran \d+ · Habillage$/.exec(i.title)?.[1]).filter(Boolean));
+            const target = names.size === 1 ? [...names][0] : state.pc;
+            let reports = [...pageReports.values()].filter(r => r.pc === target && Date.now() - r.seenAt < 12000);
+            let previous = read(key(target));
+            if(bridge) {
+                const search = '?PC=' + encodeURIComponent(target);
+                const readBridge = async path => {
+                    const response = await fetchWithTimeout(new URL(path + search, bridgeBase).href, {cache: 'no-store'}, 2500);
+                    return response.ok ? response.json() : null;
+                };
+                const active = await readBridge('presence-api').catch(() => null);
+                if(Array.isArray(active)) reports = active.concat(reports);
+                const saved = await readBridge('control-api').catch(() => null);
+                if(saved && (!previous || saved.updated > previous.updated)) previous = saved;
+            }
+            const recovered = M.recoverScreens(inputs, reports, target);
+            if(!recovered) {
+                notice('Aucun écran à récupérer. Vérifiez l’identifiant du PC et les pages connectées. Pour un ancien preset, mettez à jour les URL sur le PC d’origine.');
+                return;
+            }
+            // Restore only verified layers, preserving any other saved screens.
+            const base = target === state.pc ? state : previous && M.validate(previous);
+            const screens = base ? M.clone(base.screens) : [];
+            recovered.screens.forEach((s, i) => { if(s.managed || !screens[i]) screens[i] = s; });
+            screenIndex = recovered.screens.findIndex(s => s.managed);
+            state = M.validate({...recovered, screens, host: state.host, port: state.port,
+                updated: M.nextUpdate(Math.max(previous?.updated || 0, recovered.updated || 0, base?.updated || 0))});
+            clearTimeout(htmlURLTimer);
+            htmlURLs.clear();
+            pageReports.clear();
+            connect();
+            persist(false);
+            loadScreen();
+            renderPresets();
+            notice('Écrans récupérés depuis le preset vMix. Vérifiez les sources et l’habillage.');
+        } catch(error) { notice(error.message); }
+        finally { $(this).prop('disabled', false); }
+    });
     const presetKey = () => key(state.pc) + '.presets';
     function renderPresets() {
         $('#savedPresets').empty().append(new Option('Choisir un modèle enregistré', ''));
@@ -1152,7 +1290,8 @@
     $('.hideContainer').addClass('isOpen');
     const oldVmixRefresh = vMixRefresh;
     vMixRefresh = function(data) {
-        oldVmixRefresh(data);
+        readingInputs++;
+        try { oldVmixRefresh(data); } finally { readingInputs--; }
         // New inputs must appear in the picker even when existing layers stay
         // unchanged. The picker keeps its DOM when its source list is stable.
         renderScreenControls();
@@ -1173,5 +1312,5 @@
             }
         }
     };
-    connect(); loadScreen(); renderPresets(); publish();
+    connect(); loadScreen(); renderPresets(); publish(false);
 })();

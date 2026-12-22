@@ -20,9 +20,16 @@ documentation restent facultatifs et s’ouvrent sur demande.
 1. Lancez `OpenMultiview-Offline.exe` par double-clic sur le PC vMix.
 2. La configuration s’ouvre dans la fenêtre de l’application.
 3. Choisissez l’adresse et le port vMix, puis appliquez une disposition.
-4. Les inputs HTML créés dans vMix utilisent les pages locales embarquées,
+4. Par défaut, les inputs HTML utilisent les pages locales embarquées,
    habituellement sur `http://127.0.0.1:8090/index.html`.
-5. Gardez l’application active pendant l’utilisation des inputs HTML.
+5. Gardez l’application active pour utiliser les pages locales.
+
+Pour changer de machine sans installer l’application sur le second PC, choisissez
+**Sauvegarde & URL → Portable · site en ligne → Mettre à jour les URL vMix**.
+Cette commande recharge les sources HTML. Enregistrez ensuite le preset dans vMix.
+À l’ouverture du preset, vMix charge le site via Internet et lit les réglages
+dans chaque URL. Une fois l’application lancée, **Récupérer depuis vMix** permet
+de reprendre la configuration sur ce PC.
 
 Fermer la fenêtre conserve l’application et la synchronisation près de
 l’horloge Windows. Le menu de cette icône permet de rouvrir l’application ou

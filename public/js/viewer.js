@@ -1,5 +1,11 @@
 var mySettingMask = [];
-var sourceParameters = MultiviewModel.urlParameters(window.location.href);
+var sourceParameters;
+try { sourceParameters = MultiviewModel.urlParameters(window.location.href); }
+catch(error) {
+    console.warn('Paramètre ConfigZ invalide', error);
+    sourceParameters = new URL(window.location.href).searchParams;
+    sourceParameters.delete('ConfigZ');
+}
 
 function escapeHTML(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function(c) { return {"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]; });
@@ -464,6 +470,7 @@ function vMixRefresh(data){
         vMixInputs[i].key = input.getAttribute("key");
         vMixInputs[i].number = parseFloat(input.getAttribute("number"));
         vMixInputs[i].type = input.getAttribute("type");
+        if(vMixInputs[i].type === 'Browser') vMixInputs[i].url = input.getAttribute("url");
         vMixInputs[i].shortTitle = input.getAttribute("shortTitle");
         Object.assign(vMixInputs[i], MultiviewModel.readMediaTiming(input));
         vMixInputs[i].layers = Array.from(input.getElementsByTagName("overlay")).map(function(overlay, ordinal){

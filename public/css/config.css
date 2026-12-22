@@ -158,6 +158,11 @@ summary { color: #a8e8d0; cursor: pointer; padding: 6px 0; }
 .preset-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: end; }
 .preset-actions + .preset-actions { margin-top: 24px; padding-top: 24px; border-top: 1px solid #2c3a42; }
 .preset-recall { grid-template-columns: minmax(0, 1fr) auto auto; }
+.transfer-card { display: grid; gap: 16px; }
+.transfer-card .field { max-width: 24rem; min-width: 0; }
+.transfer-card > p { margin: 0; color: #b6c6d0; line-height: 1.5; }
+.transfer-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 600px) { .transfer-actions button { width: 100%; } }
 .position-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .recall-row { border: 1px solid #40525b; border-radius: 7px; padding: 16px; margin-top: 16px; }
 .recall-heading { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; }

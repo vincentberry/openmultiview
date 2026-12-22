@@ -35,6 +35,16 @@ Vous pouvez aussi lancer `node server.js` dans le dossier du projet. Aucune
 installation de dépendances npm n’est nécessaire. Les configurations sont
 conservées dans `%LOCALAPPDATA%/multiview-vmix`.
 
+## Déplacer un preset vMix
+
+Dans **Sauvegarde & URL**, sélectionnez **Portable · site en ligne**, cliquez sur
+**Mettre à jour les URL vMix**, puis enregistrez le preset dans vMix. Chaque
+source HTML embarque les réglages de son écran. Sur un autre PC, le preset
+peut ainsi charger le site via Internet sans l’application. Pour reprendre
+la configuration dans OpenMultiview, cliquez sur **Récupérer depuis vMix**.
+En régie sans Internet, conservez **Local · hors ligne** et lancez OpenMultiview
+avant vMix. Voir [la procédure de transfert](docs/multiview-configuration.md#déplacer-un-preset-vmix-sur-un-autre-pc).
+
 ## Site public, régie locale
 
 Les réglages sont conservés dans votre navigateur et par le compagnon de votre

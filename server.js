@@ -60,6 +60,7 @@ function createServer({now = Date.now, desktop = false, publicOrigins = [...M.PU
                 if(!report || typeof report.session !== 'string' || !report.session || report.session.length > 100 || !Number.isInteger(report.screen) || report.screen < 1 || report.screen > M.MAX_SCREENS || !Number.isFinite(report.configUpdated)) return respond(res, 400, {error: 'Signal invalide'});
                 if(report.closed) sessions.delete(report.session);
                 else sessions.set(report.session, {session: report.session, screen: report.screen, configUpdated: report.configUpdated,
+                    ...(typeof report.configZ === 'string' && /^[A-Za-z0-9_-]{1,7000}$/.test(report.configZ) ? {configZ: report.configZ} : {}),
                     vmixConnected: report.vmixConnected === true, hasLayers: report.hasLayers === true, enabled: report.enabled === true, seenAt: now()});
                 if(sessions.size) presence.set(pc, sessions); else presence.delete(pc);
                 return respond(res, 200, {ok: true});

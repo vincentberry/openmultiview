@@ -321,7 +321,7 @@ test('an oversized existing legacy URL can be repaired without losing IDs, masks
     assert.equal(M.urlParameters('http://localhost/?PC=query#Screen').get('PC'), 'query');
 });
 
-test('browser navigation uses a short PC reference after bridge save and resolves screen 2 in a fresh browser profile', async () => {
+test('legacy PC-only links still resolve screen 2 in a fresh browser profile', async () => {
     const config = largeConfiguration();
     const href = M.recallURL('http://localhost/', config, 1, {linked: true, language: 'en'});
     const url = new URL(href);
@@ -392,4 +392,96 @@ test('compressed browser URLs keep a realistic 16-source navigation request with
     assert.ok(new URLSearchParams({Function: 'BrowserNavigate', Input: second, Value: href}).toString().length < 7000);
     assert.deepEqual(M.unpack(JSON.parse(M.urlParameters(href).get('Config'))), M.unpack(M.pack(config)));
     assert.throws(() => M.urlParameters('http://localhost/#ConfigZ=BAD!'), /invalide/);
+});
+
+function portableConfiguration() {
+    return {version: 1, pc: 'régie', host: '127.0.0.1', port: '8088', updated: 10, displayMode: 'portable',
+        textStyle: {titlePosition: 'below', titleBackground: false, titleFontSize: 24}, roleBadges: false,
+        screens: [1, 2].map(n => ({
+            ...M.screen(['root-' + n]), theme: n === 1 ? 'classic' : 'openmultiview', extras: oldExtras,
+            layout: [{source: 'root-' + n, layer: 1, zoomX: 50, zoomY: 50, panX: -10, panY: 10}],
+            managed: {root: 'root-' + n, browser: 'html-' + n, sources: ['camera-' + n], parts: [],
+                active: {['root-' + n]: [1]}, htmlPending: true}
+        }))};
+}
+
+test('the portable mode carries one screen in the fragment and full backup links carry every screen', () => {
+    const config = portableConfiguration();
+    const local = 'http://127.0.0.1:8090/config.html';
+    const custom = 'https://example.com/team/config.html';
+    const href = M.browserRecallURL(local, config, 1, 'es');
+    const page = new URL(href);
+    assert.equal(page.origin, 'https://vincentberry.github.io');
+    assert.equal(page.pathname, '/openmultiview/viewer.html');
+    assert.equal(page.search, '?Screen=2&Lang=es');
+    assert.match(page.hash, /^#ConfigZ=[A-Za-z0-9_-]+$/);
+    const decoded = M.unpack(JSON.parse(M.urlParameters(href).get('Config')));
+    assert.equal(decoded.screens[0].managed, undefined);
+    assert.equal(decoded.screens[1].managed.root, 'root-2');
+    assert.equal(decoded.screens[1].managed.htmlPending, undefined);
+    assert.equal(config.screens[1].managed.htmlPending, true);
+    assert.deepEqual(decoded.screens[1].layout, config.screens[1].layout);
+    assert.deepEqual(decoded.textStyle, config.textStyle);
+    assert.equal(decoded.roleBadges, false);
+    const full = M.recallURL(local, config, 1, {forBrowser: true});
+    assert.equal(new URL(full).search, '?Screen=2');
+    assert.equal(M.unpack(JSON.parse(M.urlParameters(full).get('Config'))).screens[0].managed.browser, 'html-1');
+    assert.equal(new URL(M.browserRecallURL(custom, config, 0)).pathname, '/team/viewer.html');
+    assert.equal(M.displayMode(local, {}), 'local');
+    assert.equal(M.displayMode(custom, {}), 'portable');
+    config.displayMode = 'local';
+    assert.equal(new URL(M.browserRecallURL(custom, config, 0)).origin, 'http://127.0.0.1:8090');
+    assert.equal(new URL(M.browserRecallURL('http://127.0.0.1:7123/config.html', config, 0)).port, '7123');
+    assert.throws(() => M.validate({...config, displayMode: 'other'}), /Mode/);
+});
+
+test('a different PC’s newer cache and initial companion response cannot replace the portable screen', async () => {
+    const config = portableConfiguration();
+    const href = M.browserRecallURL('http://localhost:8090/', config, 1);
+    const remote = M.clone(config);
+    remote.updated += 1000;
+    remote.screens[1].theme = 'classic';
+    const view = viewer(href, {studio: true, stored: {[config.pc]: remote}, remote});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(view.scope.vMixSettings.theme, 'openmultiview');
+    assert.deepEqual(M.clone(view.scope.vMixSettings.multiViewInputs), ['root-2']);
+    assert.equal(view.recalled().updated, 10);
+    assert.ok(view.calls.some(address => address.includes('control-api?PC=' + encodeURIComponent(config.pc))));
+});
+
+test('recovery checks each layer 10 and can combine a browser URL with a live report when XML omits URLs', () => {
+    const config = portableConfiguration();
+    const pages = [0,1].map(n => M.browserRecallURL('http://localhost:8090/', config, n));
+    const inputs = [1,2].flatMap(n => [
+        {key: 'root-' + n, type: 'Colour', layers: [{index: 9, inputKey: 'html-' + n}]},
+        {key: 'html-' + n, type: 'Browser', url: n === 1 ? pages[0] : undefined}
+    ]);
+    const report = {screen: 2, enabled: true, configZ: new URLSearchParams(new URL(pages[1]).hash.slice(1)).get('ConfigZ')};
+    const restored = M.recoverScreens(inputs, [{...report, configZ: 'bad!'}, report], config.pc);
+    assert.deepEqual(restored.screens.map(s => s.managed.browser), ['html-1', 'html-2']);
+    assert.equal(restored.displayMode, 'portable');
+    assert.equal(M.recoverScreens(inputs, [report], 'other'), null);
+    inputs[1].url = pages[1];
+    assert.equal(M.recoverScreens(inputs, [], config.pc), null);
+    inputs[2].layers[0].index = 8;
+    assert.equal(M.recoverScreens(inputs, [report], config.pc), null);
+    inputs[2].layers[0].index = 9;
+    assert.equal(M.recoverScreens(inputs, [{...report, enabled: false}], config.pc), null);
+    const onlySecond = M.recoverScreens(inputs, [report], config.pc);
+    assert.equal(onlySecond.screens[0].managed, undefined);
+    assert.equal(onlySecond.screens[1].managed.root, 'root-2');
+});
+
+test('on a new PC an old short URL can identify a single parent by browser name and layer 10', () => {
+    const config = portableConfiguration();
+    const href = M.recallURL('http://localhost:8090/', config, 1, {linked: true});
+    const {scope} = viewer(href);
+    const inputs = [
+        {key: 'html-2', type: 'Browser', title: 'MV · régie · Écran 2 · Habillage'},
+        {key: 'root-2', type: 'Colour', layers: [{index: 9, inputKey: 'html-2'}]}
+    ];
+    scope.vMixRefresh = () => { scope.vMixInputs = inputs; };
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/js/config.js'), 'utf8'), scope);
+    scope.vMixRefresh({});
+    assert.deepEqual(M.clone(scope.vMixSettings.multiViewInputs), ['root-2']);
 });

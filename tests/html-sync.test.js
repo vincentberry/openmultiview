@@ -51,3 +51,44 @@ test('HTML refresh waits during construction and allows retry after a navigation
     await scope.updateHTMLURLs();
     assert.equal(calls.length, 2);
 });
+
+test('a running companion does not turn a portable vMix URL into a PC-only link', async () => {
+    const {scope, calls} = setup();
+    const M = require('../public/js/multiview-model');
+    const urlStart = source.indexOf('    function browserURL(index)');
+    const urlEnd = source.indexOf('    function links()', urlStart);
+    assert.ok(urlStart >= 0 && urlEnd > urlStart);
+    Object.assign(scope, {
+        M, bridge: true, location: {href: 'http://127.0.0.1:8090/config.html'}, window: {},
+        state: {version: 1, pc: 'regie', host: '127.0.0.1', port: '8088', updated: 1, displayMode: 'portable',
+            screens: [{...M.screen(['root']), managed: {root: 'root', browser: 'html-1', sources: [], parts: [], active: {}}}]}
+    });
+    vm.runInContext(source.slice(urlStart, urlEnd), scope);
+    assert.equal(await scope.updateHTMLURLs(), true);
+    assert.equal(calls[0].name, 'BrowserNavigate');
+    assert.match(calls[0].Value, /^https:\/\/vincentberry\.github\.io\/openmultiview\/viewer\.html\?Screen=1#ConfigZ=/);
+    const decoded = M.unpack(JSON.parse(M.urlParameters(calls[0].Value).get('Config')));
+    assert.equal(decoded.screens[0].managed.root, 'root');
+    scope.bridge = false;
+    await scope.updateHTMLURLs();
+    assert.equal(calls.length, 2);
+    scope.state.displayMode = 'local';
+    await scope.updateHTMLURLs();
+    assert.match(calls[2].Value, /^http:\/\/127\.0\.0\.1:8090\/index\.html\?Screen=1#ConfigZ=/);
+});
+
+test('one failed browser does not prevent a second screen from updating or cause it to reload on retry', async () => {
+    const {scope, calls, notices, timers} = setup();
+    scope.state.screens.push({managed: {browser: 'html-2'}});
+    const command = scope.command;
+    scope.command = async (name, args) => {
+        if(args.Input === 'html-1') throw new Error('test');
+        await command(name, args);
+    };
+    assert.equal(await scope.updateHTMLURLs(), false);
+    assert.match(notices[0], /Écran 1/);
+    assert.deepEqual(calls.map(c => c.Input), ['html-2', 'html-2']);
+    scope.command = command;
+    await timers[0]();
+    assert.deepEqual(calls.map(c => c.Input), ['html-2', 'html-2', 'html-1', 'html-1']);
+});

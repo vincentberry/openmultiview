@@ -643,11 +643,27 @@ div#clock {
     align-items: center;
     z-index: 10;
     color: white;
-    font-size: xxx-large;
+    font-size: clamp(16px, 2.4vw, 48px);
+    line-height: 1.35;
+    flex-direction: column;
+    text-align: center;
+    box-sizing: border-box;
+    padding: 5%;
+    gap: 16px;
     font-family: sans-serif;
     font-weight: bold;
     text-shadow: 2px 2px 1px black;
 }
+.warning .viewer-connect {
+    font: 600 clamp(14px, 1.3vw, 24px) sans-serif;
+    color: #08251d;
+    background: #73edc4;
+    border: 0;
+    border-radius: 6px;
+    padding: 0.65em 1.2em;
+    cursor: pointer;
+}
+.warning .viewer-connect:focus-visible { outline: 3px solid white; outline-offset: 4px; }
 
 .settings {
     position: relative;

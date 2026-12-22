@@ -13,10 +13,48 @@ navigateur et n’est pas envoyée au serveur HTTP. **Copiez le lien entier** : 
 contient toujours les écrans, leurs IDs et tous les réglages pour un rappel après
 redémarrage, sans dépendre d’une sauvegarde du serveur public.
 
-Lorsque le compagnon est connecté, la création et l’actualisation automatiques
-de la source HTML utilisent une URL courte liée au PC et au numéro d’écran.
-La configuration est enregistrée localement avant la navigation de vMix. Les
-liens complets de sauvegarde restent disponibles dans **Sauvegarde & URL**.
+## Déplacer un preset vMix sur un autre PC
+
+Chaque source HTML créée ou actualisée par OpenMultiview transporte les réglages
+de son écran dans le fragment `#ConfigZ=`. Cela inclut les identifiants des
+entrées, la disposition, les options des vignettes et la connexion à vMix.
+L’URL complète proposée par **Copier l’URL** conserve aussi les autres écrans.
+Le preset vMix conserve les entrées vidéo et leurs layers.
+
+### Avant le transfert
+
+1. Sur le PC d’origine, ouvrez le preset et sa configuration dans OpenMultiview.
+2. Si vMix et son navigateur sont sur le même PC, utilisez `127.0.0.1` et le
+   port du Web Controller, généralement `8088`. Une adresse réseau fixe continue
+   de désigner la même machine après le transfert.
+3. Dans **Sauvegarde & URL → Changer de PC vMix**, choisissez le mode d’ouverture.
+   - **Portable · site en ligne** charge le site par HTTPS, même si le compagnon
+     est installé. Internet est nécessaire à l’ouverture. Le site public utilise
+     ce mode par défaut pour les nouvelles configurations.
+   - **Local · hors ligne** charge la page intégrée au serveur local. Lancez
+     OpenMultiview avant vMix sur chaque machine. Ce mode reste le choix par
+     défaut de l’application Windows pour les nouvelles configurations.
+4. Cliquez sur **Mettre à jour les URL vMix** hors antenne. Les sources HTML
+   sont rechargées. Vérifiez chaque écran puis **enregistrez le preset vMix**.
+   Si le lien dépasse la limite de la commande de navigation, copiez l’URL
+   complète dans les propriétés de la source HTML correspondante.
+
+Un ancien lien court lié à un PC ne transporte pas la disposition. Si son
+serveur local est arrêté, aucune page ne se charge pour effectuer la redirection.
+Convertissez ces liens sur la machine qui possède encore les réglages.
+
+### Sur le nouveau PC
+
+Ouvrez le preset. Autorisez l’accès local si le navigateur le demande. L’affichage
+prend les réglages de son URL, même si un autre preset porte le même nom sur ce
+PC. Le compagnon peut démarrer plus tard. Il est détecté automatiquement.
+
+Pour éditer les écrans, ouvrez **Sauvegarde & URL → Récupérer depuis vMix**.
+La récupération utilise les URL indiquées par l’API ou les pages actives sur
+ce PC. Si l’API omet les URL, attendez quelques secondes après le démarrage du
+compagnon. Vérifiez que la source HTML est au layer 10 de chaque entrée
+principale. En cas de plusieurs identifiants, choisissez celui du preset dans
+**Connexion**. Les autres écrans déjà enregistrés sont conservés.
 
 ## Thème de chaque écran
 
@@ -134,7 +172,7 @@ Activer « Décompte vidéo / infos liste » pour afficher le temps restant d’
 
 Avec vMix 30, le temps écoulé et le décompte d’une `VideoList` utilisent les attributs `totalPosition`, `totalRemaining` et `totalDuration` du nœud `<list>`. vMix calcule ces totaux selon les éléments activés et ses options de lecture. Sans ces attributs, le décompte utilise la durée et la position du clip courant. Le réglage « Auto Next » n’étant pas exposé explicitement dans l’API XML, aucune icône d’enchaînement n’est affichée.
 
-Les URL de rappel à copier embarquent les paramètres de tous les écrans, y compris l’adresse vMix. Elles conservent aussi le format ancien `Inputs=key:ID-A,key:ID-B&Settings=…&MaskSettings=…`, correspondant à l’écran choisi, pour les clients qui ne lisent pas `Config`. `IP` et `Port` rappellent la connexion vMix ; `PC`, `Screen` et `Config` ajoutent le contrôle et le rappel de tous les écrans dans la nouvelle version. Quand le serveur local est actif, la source HTML automatique utilise les mêmes paramètres de compatibilité, associés au PC et à l’écran, sans répéter le `Config` complet : la configuration est enregistrée sur ce serveur avant son chargement. Pour un multiview automatique réparti en groupes, `Inputs` référence directement les groupes vidéo et `MaskSettings` masque leurs layers inutilisés. Les URL complètes restent disponibles pour un rappel portable, même sans stockage navigateur.
+Les URL de rappel à copier embarquent les paramètres de tous les écrans, y compris l’adresse vMix. Elles conservent aussi le format ancien `Inputs=key:ID-A,key:ID-B&Settings=…&MaskSettings=…`, correspondant à l’écran choisi, pour les clients qui ne lisent pas `Config`. `IP` et `Port` rappellent la connexion vMix ; `PC`, `Screen` et `Config` ajoutent le contrôle et le rappel de tous les écrans dans la nouvelle version. La source HTML automatique utilise le fragment compressé de son écran, même avec le serveur local actif. Pour un multiview automatique réparti en groupes, `Inputs` référence directement les groupes vidéo et `MaskSettings` masque leurs layers inutilisés. Les URL complètes restent disponibles pour un rappel portable, même sans stockage navigateur.
 
 Un écran associé à `PC` retrouve les derniers réglages enregistrés pour cet identifiant. Les anciennes URL sans `PC` ni `Config` affichent leurs propres sources et réglages, sans recevoir la configuration « régie » ni l’écraser. Le lien « Configuration » importe ces paramètres sous un identifiant distinct ; ajouter un `PC` explicite permet ensuite de relier la configuration et les affichages. Les anciennes URL `Input`, `Inputs`, `Input2`, `Settings` et `MaskSettings` restent utilisables, notamment `?Input=key:IDENTIFIANT-VMIX`, `?Inputs=key:ID-A,key:ID-B` et les numéros d’entrée. Les masques anciens enregistrés sous forme de classes CSS restent lus. Les réglages de layers existants basés sur le numéro de source restent lus ; les nouveaux réglages utilisent son identifiant stable.
 

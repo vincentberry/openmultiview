@@ -67,6 +67,16 @@ There are **no npm dependencies to install**. The local companion listens only o
 Windows, outside the checkout. Keep this folder when updating the project.
 Restart the companion and refresh the HTML sources in vMix after an update.
 
+## Move a vMix preset to another computer
+
+On the original PC, open **Save & recall URLs** and choose **Portable · online site**.
+Click **Update vMix URLs** off air and save the preset in vMix. Each HTML input
+now contains the settings for its screen. With Internet access and the vMix API
+available, the preset can load without the local app. Start OpenMultiview on the
+other PC and select **Restore from vMix** to edit the screens again.
+
+For offline operation, keep **Local · offline** and start the app before vMix.
+
 ## Public website and local companion
 
 The public website is static: it has no central configuration database and no

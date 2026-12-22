@@ -15,6 +15,11 @@ test('page presence is isolated by PC, carries vMix status, closes and expires',
         assert.equal((await get('test'))[0].screen, 3);
         assert.equal((await get('test'))[0].vmixConnected, true);
         assert.deepEqual(await get('other'), []);
+        await post({...report, configZ: 'Ab-_12'});
+        assert.equal((await get('test'))[0].configZ, 'Ab-_12');
+        assert.deepEqual(await get('other'), []);
+        await post({...report, configZ: 'bad!'});
+        assert.equal((await get('test'))[0].configZ, undefined);
         await post({...report, vmixConnected: false});
         assert.equal((await get('test'))[0].vmixConnected, false);
         await post({...report, closed: true});
