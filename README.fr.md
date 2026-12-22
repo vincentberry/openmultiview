@@ -38,7 +38,7 @@ conservées dans `%LOCALAPPDATA%/multiview-vmix`.
 ## Déplacer un preset vMix
 
 Dans **Sauvegarde & URL**, sélectionnez **Portable · site en ligne**, cliquez sur
-**Mettre à jour les URL vMix**, puis enregistrez le preset dans vMix. Chaque
+**Mettre à jour les URL vMix** hors antenne, puis enregistrez le preset dans vMix. Chaque
 source HTML embarque les réglages de son écran. Sur un autre PC, le preset
 peut ainsi charger le site via Internet sans l’application. Pour reprendre
 la configuration dans OpenMultiview, cliquez sur **Récupérer depuis vMix**.

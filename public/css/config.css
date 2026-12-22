@@ -158,15 +158,14 @@ summary { color: #a8e8d0; cursor: pointer; padding: 6px 0; }
 .preset-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: end; }
 .preset-actions + .preset-actions { margin-top: 24px; padding-top: 24px; border-top: 1px solid #2c3a42; }
 .preset-recall { grid-template-columns: minmax(0, 1fr) auto auto; }
-.transfer-card { display: grid; gap: 16px; }
-.transfer-card .field { max-width: 24rem; min-width: 0; }
-.transfer-card > p { margin: 0; color: #b6c6d0; line-height: 1.5; }
-.transfer-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-@media (max-width: 600px) { .transfer-actions button { width: 100%; } }
 .position-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .recall-row { border: 1px solid #40525b; border-radius: 7px; padding: 16px; margin-top: 16px; }
 .recall-heading { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .recall-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.display-mode, .recover-screens { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
+.display-mode .field, .recover-screens small { flex: 1 1 240px; min-width: 0; }
+#displayModeHelp { margin-top: 10px; font-size: 14px; }
+.recover-screens { align-items: center; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .recall-row details { margin-top: 12px; }
 .recall-row textarea { min-height: 90px; font: 12px/1.5 Consolas, monospace; resize: vertical; overflow-wrap: anywhere; }
 @media(max-width: 1250px) {
@@ -202,7 +201,7 @@ summary { color: #a8e8d0; cursor: pointer; padding: 6px 0; }
     .studio-card, .settingGroup { padding: 18px; }
     .studio-card .studio-card { padding: 14px; }
     .preset-actions, .preset-recall { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
-    .preset-actions button { width: 100%; }
+    .preset-actions button, .display-mode button, .recover-screens button { width: 100%; }
     .settings .generalSettings { grid-template-columns: 1fr; }
     .settings .generalSettings .positionGroup { display: grid; grid-template-columns: 84px 1fr; align-items: center; }
     .positionGroup { grid-template-columns: 65px minmax(0, 1fr) 76px; gap: 10px; }

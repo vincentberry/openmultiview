@@ -430,20 +430,21 @@
                 const parents = vMixInputs.filter(i => i.layers?.some((l, n) => M.layerNumber(l.index, n) === M.HTML_LAYER && l.inputKey === browsers[0].key));
                 if(parents.length !== 1) return;
                 while(state.screens.length <= screenIndex) state.screens.push(M.screen());
-                state.screens[screenIndex] = M.screen([parents[0].key]);
+                state.screens[screenIndex] = {...initialScreen, inputs: [parents[0].key]};
                 loadScreen();
             };
         }
+        // The vMix browser has its own permission store, separate from Chrome.
+        // Give the operator a gesture inside this view if permission is pending.
         window.addEventListener('openmultiview-connection', () => {
-            if(vmixConnection.state !== 'permission') return;
-            const button = $('<button type="button" class="viewer-connect">Connecter à vMix</button>').on('click', async () => {
+            if(vmixConnection.state !== 'permission' || $('#allowViewerAccess').length) return;
+            $('<button id="allowViewerAccess" type="button">Connecter à vMix</button>').on('click', () => {
                 if(localNetwork) localNetwork.request();
-                await pollVmix(true);
-                await pollBridge();
-            });
-            $('.warning').append(button);
+                pollVmix(true);
+                pollBridge();
+            }).appendTo('.warning');
         });
-        window.addEventListener('openmultiview-network', () => { vmixConnection.nextAttempt = 0; });
+        window.addEventListener('openmultiview-network', () => { vmixConnection.nextAttempt = 0; nextBridgeProbe = 0; });
         connect();
         loadScreen();
         heartbeat();
@@ -485,13 +486,11 @@
         <label class="field">Port API<input id="vmixPort" type="number" min="1" max="65535"></label><label class="field">Nombre d’écrans<input id="screenCount" type="number" min="1" max="${M.MAX_SCREENS}" step="1"><small>Ouvrez une page web par écran.</small></label></div><button id="saveConnection" type="button" class="primary-button">Enregistrer la connexion</button>
         <details class="help-details"><summary>Démarrage et synchronisation</summary><p id="syncHelp">Lancez le compagnon OpenMultiview sur le PC vMix pour synchroniser les pages web. Sans compagnon, conservez les URL de rappel et utilisez le même profil navigateur.</p></details></section></section>
         <section class="studio-view" id="view-recall" role="tabpanel" aria-labelledby="tab-recall" hidden>
-        <section class="studio-card transfer-card">
-            <div class="section-intro"><h2>Changer de PC vMix</h2><p>Chaque URL contient les réglages de son écran. Après la mise à jour des URL, enregistrez le preset dans vMix.</p></div>
-            <label class="field">Ouverture du preset<select id="displayMode"><option value="portable">Portable · site en ligne</option><option value="local">Local · hors ligne</option></select></label>
-            <p>En mode portable, Internet est nécessaire à l’ouverture, même si OpenMultiview est installé. En mode local, lancez OpenMultiview avant vMix.</p>
-            <div class="transfer-actions"><button type="button" class="primary-button" id="applyDisplayMode">Mettre à jour les URL vMix</button><button type="button" id="recoverScreens">Récupérer depuis vMix</button></div>
-        </section>
-        <section class="studio-card"><div class="section-intro"><h2>Modèles personnalisés</h2><p>Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans ce navigateur, pour ce PC.</p></div><div class="preset-actions"><label class="field">Nom du modèle<input id="presetName" placeholder="Ex. Régie conférence" aria-label="Nom du modèle"></label><button id="savePreset" type="button" class="primary-button">Mémoriser les écrans</button></div><div class="preset-actions preset-recall"><label class="field">Modèles enregistrés<select id="savedPresets" aria-label="Modèles enregistrés"></select></label><button id="recallPreset" type="button">Rappeler</button><button id="deletePreset" type="button" class="danger-button">Supprimer</button></div></section>
+        <section class="studio-card"><div class="section-intro"><h2>Changer de PC vMix</h2><p>Chaque source HTML contient les réglages de son écran. Mettez à jour les URL sur le PC d’origine, puis enregistrez le preset dans vMix.</p></div>
+        <div class="display-mode"><label class="field">Chargement des écrans<select id="displayMode" aria-describedby="displayModeHelp"><option value="portable">Portable · site en ligne</option><option value="local">Local · hors ligne</option></select></label><button id="applyDisplayMode" type="button" class="primary-button">Mettre à jour les URL vMix</button></div>
+        <p id="displayModeHelp">Le mode portable nécessite Internet au chargement et fonctionne même si OpenMultiview est fermé ou absent. Le mode local nécessite l’application sur le PC vMix.</p>
+        <div class="recover-screens"><button type="button" id="recoverScreens">Récupérer depuis vMix</button><small>Sur le nouveau PC, importez les réglages des écrans du preset ouvert. Les entrées vidéo restent en place.</small></div></section>
+        <section class="studio-card"><div class="section-intro"><h2>Modèles personnalisés</h2><p id="presetHelp">Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans ce navigateur, pour ce PC.</p></div><div class="preset-actions"><label class="field">Nom du modèle<input id="presetName" placeholder="Ex. Régie conférence" aria-label="Nom du modèle"></label><button id="savePreset" type="button" class="primary-button">Mémoriser les écrans</button></div><div class="preset-actions preset-recall"><label class="field">Modèles enregistrés<select id="savedPresets" aria-label="Modèles enregistrés"></select></label><button id="recallPreset" type="button">Rappeler</button><button id="deletePreset" type="button" class="danger-button">Supprimer</button></div></section>
         <section class="studio-card"><div class="section-intro"><h2>Positions personnalisées</h2><p>Après un ajustement dans vMix, mémorisez les positions de l’écran sélectionné.</p></div><div class="position-actions"><button id="captureLayout" type="button">Mémoriser les positions vMix actuelles</button><button id="applyLayout" type="button">Appliquer les positions mémorisées dans vMix</button></div></section>
         <section class="studio-card"><div class="section-intro"><h2>URL de rappel</h2><p>Copiez chaque URL dans sa source HTML vMix, placée au layer 10 de l’entrée principale de cet écran. Enregistrez aussi le preset vMix pour conserver les vidéos et leurs IDs.</p></div><div id="screenLinks"></div></section></section>
         </main><aside class="workspace-aside"><section class="studio-card preview-card"><div><h2 id="previewHeading">Plan des layers</h2><p>Cliquez une vignette pour la configurer.</p></div><div id="layoutPreview"></div></section><section class="studio-card"><h2>Pages multiview</h2><p id="htmlLayerInfo" class="source-help"></p><div id="displayConnections" class="display-connections"></div></section></aside></div>
@@ -501,7 +500,7 @@
     if(offlineDesktop) {
         $('.app-brand').attr('href', 'config.html');
         $('#localConfigurationLink').prop('hidden', true);
-        $('#view-recall .studio-card:not(.transfer-card) .section-intro p').first().text('Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans cette application, sur ce PC.');
+        $('#presetHelp').text('Mémorisez la disposition, les sources et l’habillage de tous vos écrans. Les modèles sont enregistrés dans cette application, sur ce PC.');
     }
     let connectionSignature;
     function renderConnectionStatus() {
